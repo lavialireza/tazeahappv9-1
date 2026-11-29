@@ -591,8 +591,13 @@ class GlossaryImportService(private val db: AppDatabase) {
  * Content assets are synchronized first so contextual section references can resolve.
  */
 suspend fun syncLocalGlossaryFiles(context: android.content.Context, db: AppDatabase): Int {
+    // Both native LexText ZIP exports and the app's approved JSON packages are supported.
+    // A ZIP must be passed to previewFile(); preview() alone only accepts plain JSON.
     val names = context.assets.list("glossary/packages")
-        ?.filter { it.endsWith(".json", ignoreCase = true) }
+        ?.filter {
+            it.endsWith(".json", ignoreCase = true) ||
+                it.endsWith(".zip", ignoreCase = true)
+        }
         ?.sorted() ?: emptyList()
     if (names.isEmpty()) return 0
 
@@ -600,9 +605,10 @@ suspend fun syncLocalGlossaryFiles(context: android.content.Context, db: AppData
     val pending = mutableListOf<GlossaryImportPreview>()
     val seenPackageUids = mutableSetOf<String>()
     for (name in names) {
-        val text = context.assets.open("glossary/packages/$name")
-            .bufferedReader(Charsets.UTF_8).use { it.readText() }
-        val preview = service.preview(text)
+        val bytes = context.assets.open("glossary/packages/$name").use { it.readBytes() }
+        // previewFile detects ZIP signatures and converts native LexText v2/v3.x packages
+        // into the app's internal schema. It also handles the app's plain JSON packages.
+        val preview = service.previewFile(bytes, name)
         require(preview.isValid) {
             "بسته فرهنگ اصطلاحات «$name» معتبر نیست: ${preview.errors.take(4).joinToString("؛ ")}"
         }
@@ -615,7 +621,7 @@ suspend fun syncLocalGlossaryFiles(context: android.content.Context, db: AppData
     }
 
     // Each package has its own Room transaction and stable packageUid. Existing packages
-    // are skipped on later launches; newly added files are appended without deleting old data.
+    // are skipped on later launches; newly added JSON/ZIP files are appended without deleting old data.
     pending.forEach { service.applyPublished(it) }
     return pending.size
 }
