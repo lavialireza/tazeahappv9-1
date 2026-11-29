@@ -35,6 +35,25 @@ private fun normalizeGlossaryEntry(value: String): String = value.trim()
     .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
     .replace(Regex("\\s+"), " ")
 
+private fun conciseGlossaryWitness(value: String, headword: String): String {
+    val text = value.replace(Regex("\\s+"), " ").trim()
+    if (text.length <= 420) return text
+    val hit = text.indexOf(headword, ignoreCase = true)
+    if (hit < 0) return text.take(420) + "…"
+    val numberBoundary = Regex("(?<!\\S)\\d{1,3}\\s+")
+    val start = numberBoundary.findAll(text.substring(0, hit)).lastOrNull()?.range?.first ?: maxOf(0, hit - 170)
+    val next = numberBoundary.find(text, start + 1)
+    val end = next?.range?.first?.takeIf { it > hit } ?: minOf(text.length, hit + headword.length + 170)
+    var excerpt = text.substring(start, end).trim()
+    if (excerpt.length > 420) {
+        val localHit = (hit - start).coerceIn(0, excerpt.length)
+        val from = maxOf(0, localHit - 170)
+        val to = minOf(excerpt.length, localHit + headword.length + 170)
+        excerpt = (if (from > 0) "…" else "") + excerpt.substring(from, to).trim() + (if (to < excerpt.length) "…" else "")
+    }
+    return excerpt
+}
+
 /**
  * صفحه واحد واژه‌نامه تعزیه برای Admin و Viewer.
  * Viewer فقط مدخل‌ها و معنی‌های تأییدشده را می‌بیند؛ ورود و بررسی اطلاعات فقط در Admin فعال است.
@@ -352,7 +371,6 @@ fun GlossaryScreen(
                                 HorizontalDivider()
                                 if (term.pronunciation.isNotBlank()) Text("تلفظ: ${term.pronunciation}", style = MaterialTheme.typography.bodySmall)
                                 if (term.etymology.isNotBlank()) Text("ریشه‌شناسی: ${term.etymology}", style = MaterialTheme.typography.bodySmall)
-                                if (term.notes.isNotBlank()) Text("یادداشت: ${term.notes}", style = MaterialTheme.typography.bodySmall)
                                 if (isAdmin) {
                                     TextButton(onClick = {
                                         scope.launch { historyRows = db.glossaryDao().history(term.id); historyTermId = term.id }
@@ -360,17 +378,41 @@ fun GlossaryScreen(
                                 }
                                 val variants = spellings.filter { it.termId == term.id }
                                 if (variants.isNotEmpty()) Text("صورت‌های دیگر: ${variants.joinToString("، ") { it.spelling }}", style = MaterialTheme.typography.bodySmall)
-                                termMeanings.forEach { meaning ->
+                                // LexText occurrences belong to the headword as a whole, not to
+                                // each individual sense. Deduplicate them here so they appear once.
+                                val termOccurrenceWitnesses = allWitnesses
+                                    .filter { witness -> termMeanings.any { it.id == witness.meaningId } && witness.witnessType == "TAZIEH_OCCURRENCE" }
+                                    .distinctBy { it.externalUid ?: listOf(it.text, it.sourceTitle, it.sourcePage).joinToString("|") }
+                                if (termOccurrenceWitnesses.isNotEmpty()) {
+                                    Text("شاهد در متن تعزیه (${termOccurrenceWitnesses.size}):", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    termOccurrenceWitnesses.forEachIndexed { witnessIndex, witness ->
+                                        Text("${witnessIndex + 1}. ${conciseGlossaryWitness(witness.text, term.headword)}", style = MaterialTheme.typography.bodySmall)
+                                        val witnessSource = listOf(witness.sourceTitle, witness.sourcePage.takeIf { it.isNotBlank() }?.let { "صفحه $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString("، ")
+                                        if (witnessSource.isNotBlank()) Text("سند تعزیه: $witnessSource", style = MaterialTheme.typography.bodySmall)
+                                        val witnessLocation = listOf(witness.usageFieldTitle, witness.usageTaziehTitle, witness.usageRoleTitle, witness.usageSectionTitle).filter { it.isNotBlank() }.joinToString(" ← ")
+                                        if (witnessLocation.isNotBlank()) Text("مسیر: $witnessLocation", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                                termMeanings.forEachIndexed { meaningIndex, meaning ->
                                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                                         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text("معنی ${meaningIndex + 1} از ${termMeanings.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                                             Text(meaning.meaning, style = MaterialTheme.typography.bodyMedium)
-                                            val sourceLine = listOf(meaning.sourceTitle, meaning.sourceAuthor, meaning.sourcePage).filter { it.isNotBlank() }.joinToString("، ")
-                                            if (sourceLine.isNotBlank()) Text("منبع اصلی: $sourceLine", style = MaterialTheme.typography.bodySmall)
-                                            if (meaning.sourceUrl.isNotBlank()) Text("نشانی منبع: ${meaning.sourceUrl}", style = MaterialTheme.typography.bodySmall)
                                             val extraSources = allMeaningSources.filter { it.meaningId == meaning.id }
-                                            extraSources.forEach { src ->
+                                            val primarySourceKey = listOf(meaning.sourceTitle, meaning.sourceAuthor, meaning.sourcePage, meaning.sourceUrl).joinToString("|")
+                                            val additionalSources = extraSources.filter { src ->
+                                                listOf(src.title, src.author, src.page, src.url).joinToString("|") != primarySourceKey
+                                            }
+                                            val sourceCount = additionalSources.size + if (meaning.sourceTitle.isNotBlank() || meaning.sourceUrl.isNotBlank()) 1 else 0
+                                            if (sourceCount > 0) Text("منابع این معنی ($sourceCount):", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                            if (meaning.sourceTitle.isNotBlank() || meaning.sourceUrl.isNotBlank()) {
+                                                val primaryLabel = listOf(meaning.sourceTitle, meaning.sourceAuthor, meaning.sourcePage).filter { it.isNotBlank() }.joinToString("، ")
+                                                Text("۱. $primaryLabel", style = MaterialTheme.typography.bodySmall)
+                                                if (meaning.sourceUrl.isNotBlank()) Text(meaning.sourceUrl, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            additionalSources.forEachIndexed { sourceIndex, src ->
                                                 val label = listOf(src.title, src.author, src.publisher, src.year, src.page).filter { it.isNotBlank() }.joinToString("، ")
-                                                Text("منبع مستقل: $label", style = MaterialTheme.typography.bodySmall)
+                                                Text("${sourceIndex + (if (meaning.sourceTitle.isNotBlank() || meaning.sourceUrl.isNotBlank()) 2 else 1)}. $label", style = MaterialTheme.typography.bodySmall)
                                                 if (src.url.isNotBlank()) Text(src.url, style = MaterialTheme.typography.bodySmall)
                                                 val sourceDetails = listOf(
                                                     src.language.takeIf { it.isNotBlank() }?.let { "زبان: $it" },
@@ -383,7 +425,7 @@ fun GlossaryScreen(
                                                 sourceDetails.forEach { detail -> Text(detail, style = MaterialTheme.typography.bodySmall) }
                                                 val sourceLocation = listOf(src.usageFieldTitle, src.usageTaziehTitle, src.usageRoleTitle, src.usageSectionTitle).filter { it.isNotBlank() }.joinToString(" ← ")
                                                 if (sourceLocation.isNotBlank()) {
-                                                    Text("محل کاربرد این منبع: $sourceLocation", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                                    Text("مسیر کاربرد منبع: $sourceLocation", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                                     contextSectionIds["S:${src.id}"]?.let { sectionId ->
                                                         TextButton(onClick = { onOpenSection(sectionId) }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
                                                             Text("رفتن به متن این محل")
@@ -392,14 +434,15 @@ fun GlossaryScreen(
                                                 }
                                             }
                                             if (meaning.authorOpinion.isNotBlank()) Text("نظر مؤلف: ${meaning.authorOpinion}", style = MaterialTheme.typography.bodySmall)
-                                            if (meaning.usageQuote.isNotBlank()) Text("شاهد کاربرد: ${meaning.usageQuote}", style = MaterialTheme.typography.bodySmall)
-                                            allWitnesses.filter { it.meaningId == meaning.id }.forEach { witness ->
-                                                Text("شاهد مستقل: ${witness.text}", style = MaterialTheme.typography.bodySmall)
-                                                val witnessSource = listOf(witness.sourceTitle, witness.sourcePage).filter { it.isNotBlank() }.joinToString("، ")
+                                            val meaningWitnesses = allWitnesses.filter { it.meaningId == meaning.id && it.witnessType != "TAZIEH_OCCURRENCE" }
+                                            if (meaningWitnesses.isNotEmpty()) Text("شاهدهای مستقل این معنی (${meaningWitnesses.size}):", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                            meaningWitnesses.forEachIndexed { witnessIndex, witness ->
+                                                Text("${witnessIndex + 1}. ${conciseGlossaryWitness(witness.text, term.headword)}", style = MaterialTheme.typography.bodySmall)
+                                                val witnessSource = listOf(witness.sourceTitle, witness.sourcePage.takeIf { it.isNotBlank() }?.let { "صفحه $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString("، ")
                                                 if (witnessSource.isNotBlank()) Text("مأخذ شاهد: $witnessSource", style = MaterialTheme.typography.bodySmall)
                                                 val witnessLocation = listOf(witness.usageFieldTitle, witness.usageTaziehTitle, witness.usageRoleTitle, witness.usageSectionTitle).filter { it.isNotBlank() }.joinToString(" ← ")
                                                 if (witnessLocation.isNotBlank()) {
-                                                    Text("محل کاربرد این شاهد: $witnessLocation", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                                    Text("مسیر: $witnessLocation", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                                     contextSectionIds["W:${witness.id}"]?.let { sectionId ->
                                                         TextButton(onClick = { onOpenSection(sectionId) }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
                                                             Text("رفتن به متن این محل")

@@ -139,7 +139,7 @@ class GlossaryImportService(private val db: AppDatabase) {
                         val source = sourceById[sense.optString("source_id")]
                         val sourceArray = JSONArray()
                         val nestedSources = sense.optJSONArray("sources")
-                        if (nestedSources != null) {
+                        if (nestedSources != null && nestedSources.length() > 0) {
                             for (si in 0 until nestedSources.length()) {
                                 val nested = nestedSources.optJSONObject(si) ?: continue
                                 sourceArray.put(JSONObject().apply {
@@ -186,16 +186,39 @@ class GlossaryImportService(private val db: AppDatabase) {
                             )
                             if (details.isNotEmpty()) extraMetadata += "جزئیات منبع «${source.optString("name") }»: ${details.joinToString("؛ ")}"
                         }
+                        // LexText occurrences belong to the source document, not to an Android
+                        // section UID. Preserve every occurrence as a short, readable witness.
                         val occurrences = row.optJSONArray("occurrences")
-                        val quote = if (occurrences != null && occurrences.length() > 0) {
-                            val first = occurrences.optJSONObject(0)
-                            first?.optString("sentence")?.trim().orEmpty()
-                        } else ""
+                        val occurrenceWitnesses = JSONArray()
+                        if (occurrences != null) for (oi in 0 until occurrences.length()) {
+                            val occurrence = occurrences.optJSONObject(oi) ?: continue
+                            val rawContext = occurrence.optString("sentence").trim()
+                            val excerpt = extractLexTextOccurrenceLine(rawContext, word)
+                            if (excerpt.isBlank()) continue
+                            val documentId = occurrence.optString("document_id")
+                            val pageNumber = occurrence.optString("page_number").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+                            val position = occurrence.optString("position")
+                            val occurrenceKey = listOf(row.optString("term_uid"), documentId, pageNumber, position, oi.toString()).joinToString(":")
+                            val stableOccurrenceUid = UUID.nameUUIDFromBytes(("lextext-occurrence:" + occurrenceKey).toByteArray(Charsets.UTF_8)).toString()
+                            occurrenceWitnesses.put(JSONObject().apply {
+                                put("externalUid", stableOccurrenceUid)
+                                put("text", excerpt)
+                                put("witnessType", "TAZIEH_OCCURRENCE")
+                                put("sourceTitle", occurrence.optString("document_title").trim())
+                                put("sourcePage", pageNumber)
+                                put("sourceUrl", "")
+                                put("note", "")
+                            })
+                        }
+                        val quote = if (occurrenceWitnesses.length() > 0) occurrenceWitnesses.optJSONObject(0)?.optString("text").orEmpty() else ""
                         meanings.put(JSONObject().apply {
                             put("meaning", text)
                             put("externalUid", sense.optString("meaning_uid").ifBlank { sense.optString("uid") })
                             put("authorOpinion", sense.optString("author_opinion"))
                             put("sources", sourceArray)
+                            // Keep explicitly curated LexText witnesses first, then append
+                            // concise document occurrences without exposing database IDs.
+                            for (wi in 0 until occurrenceWitnesses.length()) witnessArray.put(occurrenceWitnesses.getJSONObject(wi))
                             put("witnesses", witnessArray)
                             put("sourceTitle", source?.optString("name").orEmpty())
                             put("sourceAuthor", source?.optString("author").orEmpty())
@@ -212,24 +235,9 @@ class GlossaryImportService(private val db: AppDatabase) {
                     if (fallback.isNotBlank()) meanings.put(JSONObject().put("meaning", fallback).put("usageQuote", ""))
                 }
                 if (meanings.length() == 0) continue
-                val notes = buildString {
-                    val existing = row.optString("notes").trim()
-                    if (existing.isNotBlank()) append(existing)
-                    extraMetadata.forEach { item -> if (isNotEmpty()) append("\n"); append(item) }
-                    val reason = row.optString("reason").trim()
-                    if (reason.isNotBlank()) { if (isNotEmpty()) append("\n"); append("دلیل انتخاب در LexText: ").append(reason) }
-                    val occ = row.optJSONArray("occurrences")
-                    if (occ != null && occ.length() > 0) {
-                        val refs = (0 until minOf(occ.length(), 10)).mapNotNull { k ->
-                            occ.optJSONObject(k)?.let { o ->
-                                val page = o.optString("page_number").takeIf { it.isNotBlank() && it != "null" }
-                                val sentence = o.optString("sentence").trim()
-                                listOfNotNull(page?.let { "صفحه $it" }, sentence.takeIf { it.isNotBlank() }).joinToString(": ").takeIf { it.isNotBlank() }
-                            }
-                        }
-                        if (refs.isNotEmpty()) { if (isNotEmpty()) append("\n"); append("بافت‌های متنی استخراج‌شده از LexText (بدون اتصال به بخش برنامه):\n"); append(refs.joinToString("\n")) }
-                    }
-                }
+                // Keep editorial notes as metadata only. Occurrences are stored as
+                // concise witness records below, never concatenated into the term note.
+                val notes = row.optString("notes").trim()
                 convertedTerms.put(JSONObject().apply {
                     put("headword", word)
                     put("externalUid", row.optString("term_uid").ifBlank { row.optString("uid") })
@@ -245,7 +253,7 @@ class GlossaryImportService(private val db: AppDatabase) {
             val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
             val normalized = JSONObject().apply {
                 put("schemaVersion", 1)
-                put("packageUid", "lextext-${digest.take(32)}")
+                put("packageUid", "lextext-v2-${digest.take(32)}")
                 put("packageTitle", "ورودی از ${manifest.optString("application", "LexText")}")
                 put("description", "قرارداد مبدأ: $contract | نسخه: ${manifest.optString("schema_version")}")
                 put("terms", convertedTerms)
@@ -698,4 +706,35 @@ suspend fun exportVerifiedGlossaryJson(db: AppDatabase, packageUid: String): Str
         put("description", "فقط واژه‌ها و معنی‌های تأییدشده؛ بسته افزایشی")
         put("terms", termsArray)
     }.toString(2)
+}
+
+
+/** Extract the numbered verse/line containing a headword from LexText's page-sized context. */
+private fun extractLexTextOccurrenceLine(context: String, headword: String): String {
+    if (context.isBlank() || headword.isBlank()) return ""
+    fun normalize(value: String): String = value
+        .replace('ي', 'ی').replace('ك', 'ک').replace('ۀ', 'ه').replace('ة', 'ه')
+        .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+        .replace(Regex("\\s+"), " ").trim()
+    val normalizedWord = normalize(headword)
+    // Prefer a raw-text match so indices remain valid even when the source contains diacritics.
+    val rawHit = context.indexOf(headword, ignoreCase = true)
+    val hit = if (rawHit >= 0) rawHit else normalize(context).indexOf(normalizedWord, ignoreCase = true)
+    if (hit < 0) return context.trim().take(280)
+    // Ta'zieh source pages commonly mark each verse with a number. Use the closest
+    // numbered boundary around the occurrence, which avoids importing the whole page.
+    val numberBoundary = Regex("(?<!\\S)\\d{1,3}\\s+")
+    val before = numberBoundary.findAll(context.substring(0, minOf(hit, context.length))).lastOrNull()
+    val start = before?.range?.first ?: maxOf(0, hit - 150)
+    val after = numberBoundary.find(context, start + 1)
+    var end = after?.range?.first ?: minOf(context.length, hit + normalizedWord.length + 180)
+    if (end <= hit) end = minOf(context.length, hit + normalizedWord.length + 180)
+    var excerpt = context.substring(start, end).replace(Regex("\\s+"), " ").trim()
+    if (excerpt.length > 420) {
+        val localHit = (hit - start).coerceIn(0, excerpt.length)
+        val from = maxOf(0, localHit - 170)
+        val to = minOf(excerpt.length, localHit + normalizedWord.length + 170)
+        excerpt = (if (from > 0) "…" else "") + excerpt.substring(from, to).trim() + (if (to < excerpt.length) "…" else "")
+    }
+    return excerpt
 }
