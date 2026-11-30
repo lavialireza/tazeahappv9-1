@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.room.withTransaction
@@ -317,7 +319,7 @@ fun GlossaryScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text("جست‌وجوی واژه، معنی یا صورت نوشتاری") },
+                label = { Text("جستجوی واژه") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
@@ -393,27 +395,27 @@ fun GlossaryScreen(
                                         if (witnessLocation.isNotBlank()) Text("مسیر: $witnessLocation", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
+                                val meaningCardColor = if (isSystemInDarkTheme()) Color(0xFF203B2A) else Color(0xFFE3F2E6)
                                 termMeanings.forEachIndexed { meaningIndex, meaning ->
-                                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                                    Card(colors = CardDefaults.cardColors(containerColor = meaningCardColor)) {
                                         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text("معنی ${meaningIndex + 1} از ${termMeanings.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                                             Text(meaning.meaning, style = MaterialTheme.typography.bodyMedium)
                                             val extraSources = allMeaningSources.filter { it.meaningId == meaning.id }
                                             val primarySourceKey = listOf(meaning.sourceTitle, meaning.sourceAuthor, meaning.sourcePage, meaning.sourceUrl).joinToString("|")
+                                            val primarySourceLabel = listOf(meaning.sourceTitle, meaning.sourceAuthor, meaning.sourcePage).filter { it.isNotBlank() }.joinToString("، ")
                                             val additionalSources = extraSources.filter { src ->
-                                                listOf(src.title, src.author, src.page, src.url).joinToString("|") != primarySourceKey
+                                                listOf(src.title, src.author, src.page, src.url).joinToString("|") != primarySourceKey &&
+                                                    listOf(src.title, src.author, src.publisher, src.year, src.page).any { it.isNotBlank() }
                                             }
-                                            val sourceCount = additionalSources.size + if (meaning.sourceTitle.isNotBlank() || meaning.sourceUrl.isNotBlank()) 1 else 0
+                                            val sourceCount = additionalSources.size + if (primarySourceLabel.isNotBlank()) 1 else 0
                                             if (sourceCount > 0) Text("منابع این معنی ($sourceCount):", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                            if (meaning.sourceTitle.isNotBlank() || meaning.sourceUrl.isNotBlank()) {
-                                                val primaryLabel = listOf(meaning.sourceTitle, meaning.sourceAuthor, meaning.sourcePage).filter { it.isNotBlank() }.joinToString("، ")
-                                                Text("۱. $primaryLabel", style = MaterialTheme.typography.bodySmall)
-                                                if (meaning.sourceUrl.isNotBlank()) Text(meaning.sourceUrl, style = MaterialTheme.typography.bodySmall)
+                                            if (primarySourceLabel.isNotBlank()) {
+                                                Text("۱. $primarySourceLabel", style = MaterialTheme.typography.bodySmall)
                                             }
                                             additionalSources.forEachIndexed { sourceIndex, src ->
                                                 val label = listOf(src.title, src.author, src.publisher, src.year, src.page).filter { it.isNotBlank() }.joinToString("، ")
-                                                Text("${sourceIndex + (if (meaning.sourceTitle.isNotBlank() || meaning.sourceUrl.isNotBlank()) 2 else 1)}. $label", style = MaterialTheme.typography.bodySmall)
-                                                if (src.url.isNotBlank()) Text(src.url, style = MaterialTheme.typography.bodySmall)
+                                                Text("${sourceIndex + (if (primarySourceLabel.isNotBlank()) 2 else 1)}. $label", style = MaterialTheme.typography.bodySmall)
                                                 val sourceDetails = listOf(
                                                     src.language.takeIf { it.isNotBlank() }?.let { "زبان: $it" },
                                                     src.volume.takeIf { it.isNotBlank() }?.let { "جلد: $it" },
