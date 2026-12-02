@@ -64,7 +64,7 @@ object SyncServerHelper {
             if (remoteContent.length() > 0) {
                 val before = db.sectionDao().getAll().size
                 mergeContentFromJson(db, remoteContent.toString(), ContentUid.source("sync-server"))
-                SyncMetaStore.captureRemoteState(context, remoteContent)
+                SyncMetaStore.captureRemoteState(context, remoteData)
                 val after = db.sectionDao().getAll().size
                 pulledSections = (after - before).coerceAtLeast(0)
             }

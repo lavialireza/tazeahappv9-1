@@ -21,8 +21,8 @@ import java.io.File
 class DataLayerTest {
 
     private lateinit var db: AppDatabase
-    private lateinit var fieldId: Long
-    private lateinit var taziehId: Long
+    private var fieldId: Long = 0L
+    private var taziehId: Long = 0L
     private var roleAId: Long = 0
     private var roleBId: Long = 0
     private var sectionAId: Long = 0
