@@ -12,6 +12,8 @@ class ContentValidatorTest {
 
     @Test fun `duplicate section uid is rejected`() {
         val json = """[{"uid":"f1","title":"اصفهان","taziehs":[{"uid":"t1","title":"عاشورا","roles":[{"uid":"r1","title":"امام","sections":[{"uid":"s1","title":"A","content":"متن"},{"uid":"s1","title":"B","content":"متن"}]}]}]}]"""
-        assertFalse(ContentValidator.validate(json).isEmpty())
+        val errors = ContentValidator.validate(json)
+        assertFalse(errors.isEmpty())
+        assertTrue("باید خطای UID تکراری گزارش شود: $errors", errors.any { it.contains("تکراری") })
     }
 }
