@@ -15,6 +15,7 @@ Usage:
       --apk-url https://.../TaziehStudio-Admin.apk \
       --sha256 <64 hex chars> \
       --output out/admin/update.json \
+      --signing-key ci/update-manifest-private.pem \
       [--force-update true|false] \
       [--min-supported-version 0] \
       [--release-notes "خط اول\nخط دوم"]
@@ -24,6 +25,10 @@ import datetime
 import json
 import re
 import sys
+import base64
+import subprocess
+import tempfile
+from pathlib import Path
 
 KNOWN_PACKAGES = {
     "com.example.bookapp": "admin",
@@ -41,6 +46,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--apk-url", required=True)
     parser.add_argument("--sha256", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--signing-key", required=True, help="RSA private PEM key used to sign the canonical payload")
     parser.add_argument("--force-update", default="false")
     parser.add_argument("--min-supported-version", default="0", type=int)
     parser.add_argument("--release-notes", default="")
@@ -84,11 +90,37 @@ def main() -> int:
         "releaseNotes": notes,
     }
 
+    # Sign exact canonical UTF-8 payload bytes; the app verifies these bytes before parsing.
+    payload = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    key_path = Path(args.signing_key)
+    if not key_path.is_file():
+        print(f"ERROR: signing key not found: {key_path}", file=sys.stderr)
+        return 1
+    with tempfile.NamedTemporaryFile(prefix="tazieh-update-signature-", delete=False) as tmp:
+        signature_path = Path(tmp.name)
+    try:
+        result = subprocess.run(
+            ["openssl", "dgst", "-sha256", "-sign", str(key_path), "-out", str(signature_path)],
+            input=payload, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+        )
+        if result.returncode != 0:
+            print("ERROR: OpenSSL could not sign the update manifest: " + result.stderr.decode("utf-8", "replace"), file=sys.stderr)
+            return 1
+        signature = signature_path.read_bytes()
+    finally:
+        signature_path.unlink(missing_ok=True)
+
+    envelope = {
+        "schema": 1,
+        "algorithm": "SHA256withRSA",
+        "payloadBase64": base64.b64encode(payload).decode("ascii"),
+        "signature": base64.b64encode(signature).decode("ascii"),
+    }
     with open(args.output, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, ensure_ascii=False, indent=2)
+        json.dump(envelope, f, ensure_ascii=False, indent=2)
         f.write("\n")
 
-    print(f"Wrote {args.output}  (package={args.package}, access={access}, versionCode={args.version_code}, sha256={sha256[:12]}...)")
+    print(f"Wrote signed {args.output}  (package={args.package}, access={access}, versionCode={args.version_code}, sha256={sha256[:12]}...)")
     return 0
 
 

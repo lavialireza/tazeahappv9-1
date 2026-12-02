@@ -100,13 +100,8 @@ jobs:
             } >> "$GITHUB_ENV"
             echo "Separate Viewer signing key detected — Admin and Viewer will be signed with different keys."
           else
-            {
-              echo "RELEASE_VIEWER_STORE_FILE=${GITHUB_WORKSPACE}/ci/release-signing.jks"
-              echo "RELEASE_VIEWER_STORE_PASSWORD=${RELEASE_STORE_PASSWORD}"
-              echo "RELEASE_VIEWER_KEY_ALIAS=${RELEASE_KEY_ALIAS}"
-              echo "RELEASE_VIEWER_KEY_PASSWORD=${RELEASE_KEY_PASSWORD}"
-            } >> "$GITHUB_ENV"
-            echo "No separate Viewer signing key configured — Viewer will use the Admin release keystore."
+            echo "ERROR: RELEASE_VIEWER_KEYSTORE_BASE64 is required. Admin and Viewer must use independent release keys." >&2
+            exit 1
           fi
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -118,6 +113,24 @@ jobs:
           RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_VIEWER_KEY_ALIAS }}
           RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_VIEWER_KEY_PASSWORD }}
 
+      - name: Validate independent update-manifest signing keys
+        shell: bash
+        env:
+          UPDATE_MANIFEST_PRIVATE_KEY: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "${UPDATE_MANIFEST_PRIVATE_KEY:-}" || { echo "ERROR: UPDATE_MANIFEST_PRIVATE_KEY secret is required" >&2; exit 1; }
+          test -n "${UPDATE_MANIFEST_PUBLIC_KEY:-}" || { echo "ERROR: UPDATE_MANIFEST_PUBLIC_KEY repository variable is required" >&2; exit 1; }
+          mkdir -p ci
+          printf '%s\n' "$UPDATE_MANIFEST_PRIVATE_KEY" > ci/update-manifest-private.pem
+          chmod 600 ci/update-manifest-private.pem
+          DER_PUBLIC="$(openssl pkey -in ci/update-manifest-private.pem -pubout -outform DER 2>/dev/null | base64 -w0)"
+          test "$DER_PUBLIC" = "$(printf '%s' "$UPDATE_MANIFEST_PUBLIC_KEY" | tr -d '\r\n ')" || {
+            echo "ERROR: UPDATE_MANIFEST_PUBLIC_KEY does not match UPDATE_MANIFEST_PRIVATE_KEY" >&2
+            exit 1
+          }
+
       - name: Build Admin Release APK
         env:
           RELEASE_STORE_FILE: ${{ github.workspace }}/ci/release-signing.jks
@@ -125,6 +138,7 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
           ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
           UPDATE_BASE_URL_ADMIN: ${{ vars.UPDATE_BASE_URL_ADMIN }}
         run: >-
@@ -136,6 +150,7 @@ jobs:
       - name: Build Viewer Release APK
         env:
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
           UPDATE_BASE_URL_VIEWER: ${{ vars.UPDATE_BASE_URL_VIEWER }}
         run: >-
           gradle :app:assembleViewerRelease
@@ -148,15 +163,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          rm -f ci/release-signing.jks ci/release-viewer-signing.jks
+          rm -f ci/release-signing.jks ci/release-viewer-signing.jks ci/update-manifest-private.pem
           rmdir ci 2>/dev/null || true
 
       - name: Verify Release APKs exist and are actually signed (not debug)
         shell: bash
         run: |
           set -euo pipefail
-          test -f app/build/outputs/apk/admin/release/app-admin-release.apk
-          test -f app/build/outputs/apk/viewer/release/app-viewer-release.apk
+          ADMIN_APK="app/build/outputs/apk/admin/release/app-admin-release.apk"
+          VIEWER_APK="app/build/outputs/apk/viewer/release/app-viewer-release.apk"
+          test -f "$ADMIN_APK"
+          test -f "$VIEWER_APK"
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK_DIR"
+          APKSIGNER="$(find "$SDK_DIR/build-tools" -type f -name apksigner | sort -V | tail -n1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$ADMIN_APK"
+          "$APKSIGNER" verify --verbose "$VIEWER_APK"
+          ADMIN_CERT="$("$APKSIGNER" verify --print-certs "$ADMIN_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
+          VIEWER_CERT="$("$APKSIGNER" verify --print-certs "$VIEWER_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
+          test -n "$ADMIN_CERT" && test -n "$VIEWER_CERT"
+          if [ "$ADMIN_CERT" = "$VIEWER_CERT" ]; then
+            echo "ERROR: Admin and Viewer APKs have the same signing certificate." >&2
+            exit 1
+          fi
+          echo "Admin and Viewer APK signatures verified; certificates are independent."
 
       - name: Locate aapt
         id: aapt
@@ -179,9 +210,12 @@ jobs:
           RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
           FORCE_UPDATE: ${{ github.event.inputs.force_update }}
           MIN_SUPPORTED_VERSION: ${{ github.event.inputs.min_supported_version }}
+          UPDATE_MANIFEST_PRIVATE_KEY: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          mkdir -p out/admin out/user
+          mkdir -p ci out/admin out/user
+          printf '%s\n' "$UPDATE_MANIFEST_PRIVATE_KEY" > ci/update-manifest-private.pem
+          chmod 600 ci/update-manifest-private.pem
 
           process_apk() {
             local apk="$1" outdir="$2" base_url="$3"
@@ -203,7 +237,8 @@ jobs:
               --force-update "${FORCE_UPDATE:-false}" \
               --min-supported-version "${MIN_SUPPORTED_VERSION:-0}" \
               --release-notes "${RELEASE_NOTES:-}" \
-              --output "$outdir/update.json"
+              --output "$outdir/update.json" \
+              --signing-key "${GITHUB_WORKSPACE}/ci/update-manifest-private.pem"
           }
 
           process_apk "app/build/outputs/apk/admin/release/app-admin-release.apk" "out/admin" "${UPDATE_BASE_URL_ADMIN}"
@@ -211,6 +246,11 @@ jobs:
 
           echo "--- out/admin/update.json ---"; cat out/admin/update.json
           echo "--- out/user/update.json ---"; cat out/user/update.json
+
+      - name: Remove update-manifest private key
+        if: always()
+        shell: bash
+        run: rm -f ci/update-manifest-private.pem
 
       - name: Checkout updates repo
         uses: actions/checkout@v4

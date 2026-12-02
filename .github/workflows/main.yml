@@ -68,6 +68,9 @@ jobs:
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
         run: gradle :app:assembleViewerQa -PreleaseNumber=$GITHUB_RUN_NUMBER --stacktrace --warning-mode all
 
+      - name: Run Admin and Viewer QA unit tests
+        run: gradle :app:testAdminQaUnitTest :app:testViewerQaUnitTest --stacktrace --warning-mode all
+
       - name: Verify package IDs, version, and Viewer assets
         shell: bash
         run: |
