@@ -82,6 +82,7 @@ val hasViewerReleaseSigning = viewerStoreFilePath != null
 // RELEASE_AUTOMATION_FA.md مراجعه کنید.
 val policyPublicKeyBase64 = signingProp("POLICY_PUBLIC_KEY") ?: ""
 val policyPrivateKeyBase64 = signingProp("ADMIN_POLICY_PRIVATE_KEY") ?: ""
+val updateManifestPublicKeyBase64 = signingProp("UPDATE_MANIFEST_PUBLIC_KEY") ?: ""
 
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
@@ -138,8 +139,6 @@ android {
             manifestPlaceholders["appLabel"] = "تعزیه و شبیه‌خوانی"
             if (hasViewerReleaseSigning) {
                 signingConfig = signingConfigs.getByName("releaseViewer")
-            } else if (hasReleaseSigning) {
-                signingConfig = signingConfigs.getByName("release")
             }
         }
     }
@@ -217,6 +216,7 @@ android {
         versionName = "1.0-build$effectiveBuildNumber+$gitShortSha"
         // کلید عمومی امضای Policy — یکسان و امن برای هر دو Flavor.
         buildConfigField("String", "POLICY_PUBLIC_KEY", "\"$policyPublicKeyBase64\"")
+        buildConfigField("String", "UPDATE_MANIFEST_PUBLIC_KEY", "\"$updateManifestPublicKeyBase64\"")
     }
 
     buildTypes {
@@ -340,4 +340,16 @@ dependencies {
     testImplementation("androidx.test:core:1.5.0")
     testImplementation("androidx.room:room-testing:2.6.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
+}
+
+// Official Viewer releases must never silently fall back to the Admin signing key.
+tasks.configureEach {
+    if (name.contains("ViewerRelease", ignoreCase = true) &&
+        (name.startsWith("assemble") || name.startsWith("bundle"))) {
+        doFirst {
+            if (!hasViewerReleaseSigning) {
+                throw GradleException("Viewer Release requires RELEASE_VIEWER_STORE_FILE and its independent signing credentials.")
+            }
+        }
+    }
 }
