@@ -69,6 +69,22 @@ jobs:
         run: gradle :app:assembleViewerQa -PreleaseNumber=$GITHUB_RUN_NUMBER --stacktrace --warning-mode all
 
       - name: Run Admin and Viewer QA unit tests
+      - name: Inspect ContentValidator sources
+  run: |
+    echo "===== COMMIT ====="
+    git rev-parse HEAD
+
+    echo "===== VALIDATOR FILES ====="
+    find app/src -name "ContentValidator.kt" -o -name "ContentValidatorTest.kt"
+
+    echo "===== VALIDATOR DECLARATIONS ====="
+    grep -R -n "object ContentValidator" app/src
+
+    echo "===== ACTUAL VALIDATOR SOURCE ====="
+    sed -n '1,150p' app/src/main/java/com/example/bookapp/data/ContentValidator.kt
+
+    echo "===== ACTUAL TEST SOURCE ====="
+    sed -n '1,80p' app/src/test/java/com/example/bookapp/data/ContentValidatorTest.kt
         run: gradle :app:testAdminQaUnitTest :app:testViewerQaUnitTest --stacktrace --warning-mode all
 
       - name: Verify package IDs, version, and Viewer assets
