@@ -13,13 +13,30 @@ class ContentValidatorTest {
     }
 
     @Test
-    fun `duplicate section uid is rejected`() {
-        val json = """[{"uid":"f1","title":"اصفهان","taziehs":[{"uid":"t1","title":"عاشورا","roles":[{"uid":"r1","title":"امام","sections":[{"uid":"s1","title":"A","content":"متن"},{"uid":"s1","title":"B","content":"متن"}]}]}]}]"""
+fun `duplicate section uid is rejected`() {
+    val json = """[{"uid":"f1","title":"اصفهان","taziehs":[{"uid":"t1","title":"عاشورا","roles":[{"uid":"r1","title":"امام","sections":[{"uid":"s1","title":"A","content":"متن"},{"uid":"s1","title":"B","content":"متن"}]}]}]}]"""
 
-        val errors = ContentValidator.validate(json)
+    val fields = org.json.JSONArray(json)
+    val taziehs = fields.getJSONObject(0).getJSONArray("taziehs")
+    val roles = taziehs.getJSONObject(0).getJSONArray("roles")
+    val sections = roles.getJSONObject(0).getJSONArray("sections")
 
-        println("CONTENT_VALIDATOR_ERRORS = $errors")
-        assertFalse("فهرست خطاها خالی است: $errors", errors.isEmpty())
-        assertTrue("خطای UID تکراری گزارش نشد: $errors", errors.any { it.contains("تکراری") })
-    }
+    println("DEBUG_FIELDS_COUNT = ${fields.length()}")
+    println("DEBUG_SECTIONS_COUNT = ${sections.length()}")
+    println("DEBUG_SECTION_UID_1 = ${sections.getJSONObject(0).getString("uid")}")
+    println("DEBUG_SECTION_UID_2 = ${sections.getJSONObject(1).getString("uid")}")
+
+    val errors = ContentValidator.validate(json)
+    println("DEBUG_VALIDATOR_ERRORS = $errors")
+
+    assertTrue("آرایه باید دو بخش داشته باشد", sections.length() == 2)
+    assertTrue(
+        "دو UID باید یکسان باشند",
+        sections.getJSONObject(0).getString("uid") ==
+            sections.getJSONObject(1).getString("uid")
+    )
+    assertTrue(
+        "اعتبارسنجی باید UID تکراری را تشخیص دهد: $errors",
+        errors.any { it.contains("تکراری") }
+    )
 }
