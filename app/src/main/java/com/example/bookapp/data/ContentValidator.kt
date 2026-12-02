@@ -1,3 +1,6 @@
+
+    
+  
 package com.example.bookapp.data
 
 import org.json.JSONArray
@@ -9,11 +12,21 @@ object ContentValidator {
         val errors = mutableListOf<String>()
         val trimmed = text.trim()
         val fields = when {
-            trimmed.startsWith("[") -> try { JSONArray(trimmed) } catch (_: Exception) { null }
-            trimmed.startsWith("{") -> try { JSONObject(trimmed).optJSONArray("fields") } catch (_: Exception) { null }
+            trimmed.startsWith("[") -> try {
+                JSONArray(trimmed)
+            } catch (_: Exception) {
+                null
+            }
+            trimmed.startsWith("{") -> try {
+                JSONObject(trimmed).optJSONArray("fields")
+            } catch (_: Exception) {
+                null
+            }
             else -> null
         }
-        if (fields == null) return listOf("ریشه فایل باید آرایه JSON یا شیء دارای fields باشد")
+        if (fields == null) {
+            return listOf("ریشه فایل باید آرایه JSON یا شیء دارای fields باشد")
+        }
 
         val fieldUids = mutableSetOf<String>()
         val taziehUids = mutableSetOf<String>()
@@ -27,13 +40,16 @@ object ContentValidator {
                 continue
             }
             validateOptionalUid(f, "Field", fieldUids, errors)
-            if (f.optString("title").isBlank()) errors += "Field شماره $fi عنوان ندارد"
+            if (f.optString("title").isBlank()) {
+                errors += "Field شماره $fi عنوان ندارد"
+            }
 
             val taziehs = f.optJSONArray("taziehs")
             if (taziehs == null) {
                 errors += "Field شماره $fi آرایه taziehs ندارد"
                 continue
             }
+
             for (ti in 0 until taziehs.length()) {
                 val t = taziehs.optJSONObject(ti)
                 if (t == null) {
@@ -47,6 +63,7 @@ object ContentValidator {
                     errors += "Tazieh $fi/$ti آرایه roles ندارد"
                     continue
                 }
+
                 for (ri in 0 until roles.length()) {
                     val r = roles.optJSONObject(ri)
                     if (r == null) {
@@ -60,6 +77,7 @@ object ContentValidator {
                         errors += "Role $fi/$ti/$ri آرایه sections ندارد"
                         continue
                     }
+
                     for (si in 0 until sections.length()) {
                         val s = sections.optJSONObject(si)
                         if (s == null) {
@@ -67,7 +85,9 @@ object ContentValidator {
                             continue
                         }
                         validateOptionalUid(s, "Section", sectionUids, errors)
-                        if (!s.has("content")) errors += "Section ${s.optString("uid", "")} فیلد content ندارد"
+                        if (!s.has("content")) {
+                            errors += "Section ${s.optString("uid", "")} فیلد content ندارد"
+                        }
                     }
                 }
             }
@@ -87,11 +107,15 @@ object ContentValidator {
         errors: MutableList<String>
     ) {
         if (!obj.has("uid") || obj.isNull("uid")) return
-        val rawUid = obj.opt("uid")
-        val uid = (rawUid as? String)?.trim().orEmpty()
-        if (uid.isBlank()) return
-        if (!seen.add(uid)) {
+
+        val uid = obj.optString("uid").trim()
+        if (uid.isEmpty()) return
+
+        if (uid in seen) {
             errors += "$kind دارای uid تکراری است: $uid"
+        } else {
+            seen.add(uid)
         }
     }
 }
+
