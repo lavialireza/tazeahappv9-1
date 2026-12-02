@@ -17,6 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -54,66 +55,81 @@ jobs:
           echo "Private key length: ${#ADMIN_POLICY_PRIVATE_KEY}"
           echo "Public key length: ${#POLICY_PUBLIC_KEY}"
 
-    
       - name: Build isolated Admin QA APK
+        shell: bash
         env:
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
           ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
         run: gradle :app:assembleAdminQa -PreleaseNumber=$GITHUB_RUN_NUMBER --stacktrace --warning-mode all
 
-
-      
       - name: Build isolated Viewer QA APK
+        shell: bash
         env:
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
         run: gradle :app:assembleViewerQa -PreleaseNumber=$GITHUB_RUN_NUMBER --stacktrace --warning-mode all
 
-      - name: Run Admin and Viewer QA unit tests
       - name: Inspect ContentValidator sources
-  run: |
-    echo "===== COMMIT ====="
-    git rev-parse HEAD
+        shell: bash
+        run: |
+          set -euo pipefail
 
-    echo "===== VALIDATOR FILES ====="
-    find app/src -name "ContentValidator.kt" -o -name "ContentValidatorTest.kt"
+          echo "===== COMMIT ====="
+          git rev-parse HEAD
 
-    echo "===== VALIDATOR DECLARATIONS ====="
-    grep -R -n "object ContentValidator" app/src
+          echo "===== VALIDATOR FILES ====="
+          find app/src \( -name "ContentValidator.kt" -o -name "ContentValidatorTest.kt" \)
 
-    echo "===== ACTUAL VALIDATOR SOURCE ====="
-    sed -n '1,150p' app/src/main/java/com/example/bookapp/data/ContentValidator.kt
+          echo "===== VALIDATOR DECLARATIONS ====="
+          grep -R -n "object ContentValidator" app/src
 
-    echo "===== ACTUAL TEST SOURCE ====="
-    sed -n '1,80p' app/src/test/java/com/example/bookapp/data/ContentValidatorTest.kt
+          echo "===== ACTUAL VALIDATOR SOURCE ====="
+          sed -n '1,150p' app/src/main/java/com/example/bookapp/data/ContentValidator.kt
+
+          echo "===== ACTUAL TEST SOURCE ====="
+          sed -n '1,80p' app/src/test/java/com/example/bookapp/data/ContentValidatorTest.kt
+
+      - name: Run Admin and Viewer QA unit tests
+        shell: bash
         run: gradle :app:testAdminQaUnitTest :app:testViewerQaUnitTest --stacktrace --warning-mode all
 
       - name: Verify package IDs, version, and Viewer assets
         shell: bash
         run: |
           set -euo pipefail
+
           AAPT="$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 -type f -name aapt -perm -111 2>/dev/null | sort -V | tail -n 1)"
           test -n "$AAPT" && test -x "$AAPT"
+
           EXPECTED="${GITHUB_RUN_NUMBER}"
+
           ADMIN_APK="app/build/outputs/apk/admin/qa/app-admin-qa.apk"
           VIEWER_APK="app/build/outputs/apk/viewer/qa/app-viewer-qa.apk"
+
           test -f "$ADMIN_APK"
           test -f "$VIEWER_APK"
+
           ADMIN_BADGING="$("$AAPT" dump badging "$ADMIN_APK")"
           VIEWER_BADGING="$("$AAPT" dump badging "$VIEWER_APK")"
+
           printf '%s\n' "$ADMIN_BADGING" | grep -F "package: name='com.example.bookapp.test'"
           printf '%s\n' "$VIEWER_BADGING" | grep -F "package: name='com.example.bookapp.viewer.test'"
+
           for BADGING in "$ADMIN_BADGING" "$VIEWER_BADGING"; do
             CODE="$(printf '%s\n' "$BADGING" | grep -oE "versionCode='[0-9]+'" | head -n1 | sed "s/versionCode='//;s/'//")"
             test "$CODE" = "$EXPECTED"
           done
+
           unzip -l "$VIEWER_APK" | grep -F 'assets/content/001_sample.taz'
+
           # Glossary publication packages must be embedded in BOTH APK variants.
           unzip -l "$ADMIN_APK" | grep -E 'assets/glossary/packages/[^/]+\.json'
           unzip -l "$VIEWER_APK" | grep -E 'assets/glossary/packages/[^/]+\.json'
+
           if unzip -l "$VIEWER_APK" | grep -E 'assets/content/.*\.json' >/dev/null; then
             echo 'ERROR: plaintext JSON content was packaged in Viewer Test APK.'
             exit 1
           fi
+
           echo 'Both isolated Test APKs and bundled glossary packages verified. No production publication was performed.'
 
       - name: Upload Admin QA APK
