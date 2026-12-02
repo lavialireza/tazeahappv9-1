@@ -13,7 +13,29 @@ class CompletionStage12Test {
     @Test fun glossaryLinkerPreservesOriginalOffsetsAndOnlyVerifiedTerms() {
         val term = GlossaryTermEntity(id = 1, uid = "term-1", headword = "وفا", normalizedHeadword = "وفا", reviewStatus = GlossaryTermEntity.STATUS_VERIFIED, createdAt = 1, updatedAt = 1)
         val pending = GlossaryTermEntity(id = 2, uid = "term-2", headword = "یار", normalizedHeadword = "یار", reviewStatus = GlossaryTermEntity.STATUS_PENDING, createdAt = 1, updatedAt = 1)
-        val found = GlossaryTextLinker.link("  به وفا و یار", listOf(term, pending), emptyList(), emptyList())
+        val meaning = GlossaryMeaningEntity(
+            id = 1,
+            uid = "meaning-1",
+            termId = term.id,
+            meaning = "پایبندی و دوستی",
+            usageSectionUid = "section-1",
+            usageRoleUid = "role-1",
+            usageVersionUid = "version-1",
+            usageTaziehUid = "tazieh-1",
+            reviewStatus = GlossaryTermEntity.STATUS_VERIFIED,
+            createdAt = 1,
+            updatedAt = 1
+        )
+        val found = GlossaryTextLinker.link(
+            text = "  به وفا و یار",
+            terms = listOf(term, pending),
+            spellings = emptyList(),
+            meanings = listOf(meaning),
+            sectionUid = "section-1",
+            roleUid = "role-1",
+            versionUid = "version-1",
+            taziehUid = "tazieh-1"
+        )
         assertEquals(1, found.size)
         assertEquals("وفا", "  به وفا و یار".substring(found[0].start, found[0].endExclusive))
         assertEquals("term-1", found[0].termUid)
