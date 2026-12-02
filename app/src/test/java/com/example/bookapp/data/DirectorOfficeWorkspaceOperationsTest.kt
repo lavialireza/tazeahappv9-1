@@ -637,7 +637,7 @@ class DirectorOfficeWorkspaceOperationsTest {
             DirectorOfficeWorkspaceOperations.buildDraftFromLibrary(
                 dao, 20, DirectorOfficeSharedContract.ROLE_NUMBERED,
                 listOf(DirectorOfficeBuildRole("role-a", "امام حسین")),
-                listOf(DirectorOfficeBuildSection("section-a", "role-a", "۱- متن اول\\n۲-\\n۳- متن سوم"))
+                listOf(DirectorOfficeBuildSection("section-a", "role-a", "۱- متن اول\n۲-\n۳- متن سوم"))
             )
         }.exceptionOrNull()
         assertTrue(error?.message.orEmpty().contains("متن وارد نشده"))
@@ -651,14 +651,14 @@ class DirectorOfficeWorkspaceOperationsTest {
             dao, 20, DirectorOfficeSharedContract.ROLE_NUMBERED,
             listOf(DirectorOfficeBuildRole("a", "نقش اول"), DirectorOfficeBuildRole("b", "نقش دوم")),
             listOf(
-                DirectorOfficeBuildSection("a1", "a", "۱- سلام\\nبر شما"),
+                DirectorOfficeBuildSection("a1", "a", "۱- سلام\nبر شما"),
                 DirectorOfficeBuildSection("b1", "b", "۱- سلام   بر شما")
             )
         )
         assertEquals(1, result.insertedTurnCount)
         assertEquals(2, dao.participantRows.size)
         assertEquals(1, dao.segmentRows.size)
-        assertEquals("سلام\\nبر شما", dao.segmentRows.single().text)
+        assertEquals("سلام\nبر شما", dao.segmentRows.single().text)
     }
 
     @Test
