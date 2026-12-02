@@ -11,11 +11,11 @@ RELEASE_STORE_PASSWORD=your-store-password
 RELEASE_KEY_ALIAS=taziehapp
 RELEASE_KEY_PASSWORD=your-key-password
 
-# اختیاری: کلید امضای جدا برای Viewer (اگر نگذارید، Viewer با همان کلید بالا امضا می‌شود)
-# RELEASE_VIEWER_STORE_FILE=/absolute/path/to/release-viewer.keystore
-# RELEASE_VIEWER_STORE_PASSWORD=your-viewer-store-password
-# RELEASE_VIEWER_KEY_ALIAS=taziehappviewer
-# RELEASE_VIEWER_KEY_PASSWORD=your-viewer-key-password
+# الزامی برای Release Viewer: keystore مستقل و متفاوت از Admin
+RELEASE_VIEWER_STORE_FILE=/absolute/path/to/release-viewer.keystore
+RELEASE_VIEWER_STORE_PASSWORD=your-viewer-store-password
+RELEASE_VIEWER_KEY_ALIAS=taziehappviewer
+RELEASE_VIEWER_KEY_PASSWORD=your-viewer-key-password
 
 # --------------------------------------------------------------------------
 # کلید امضای Policy دسترسی Viewer (RSA — جایگزین HMAC قدیمی).
@@ -29,3 +29,9 @@ RELEASE_KEY_PASSWORD=your-key-password
 POLICY_PUBLIC_KEY=paste-content-of-policy_public.b64.txt
 # محتوای policy_private.b64.txt را فقط اینجا بگذارید (هرگز در Viewer/کد/گیت):
 ADMIN_POLICY_PRIVATE_KEY=paste-content-of-policy_private.b64.txt
+
+# --------------------------------------------------------------------------
+# کلید امضای Update Manifest (RSA مستقل از کلید Policy و کلید APK).
+# کلید خصوصی فقط در CI نگهداری شود؛ آن را در local.properties یا APK قرار ندهید.
+# کلید عمومی DER/Base64 در نسخه‌های Admin و Viewer قرار می‌گیرد.
+# UPDATE_MANIFEST_PUBLIC_KEY=paste-content-of-update-manifest-public.b64.txt

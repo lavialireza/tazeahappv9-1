@@ -45,7 +45,7 @@ base64 -w0 release-key.jks > release-key.b64.txt
 | `RELEASE_KEY_PASSWORD` | رمز کلید |
 | `UPDATES_REPO_TOKEN` | یک Personal Access Token (زیر توضیح داده شده) |
 
-**اختیاری — کلید جدا برای Viewer** (توصیه امنیتی: اگر یکی از دو کلید لو رفت، دیگری مستقل بماند):
+**الزامی — کلید جدا برای Viewer** (نسخه Release در صورت نبود این کلید متوقف می‌شود):
 | نام | مقدار |
 |---|---|
 | `RELEASE_VIEWER_KEYSTORE_BASE64` | محتوای Base64 یک keystore **دوم و متفاوت** برای Viewer |
@@ -53,7 +53,7 @@ base64 -w0 release-key.jks > release-key.b64.txt
 | `RELEASE_VIEWER_KEY_ALIAS` | alias آن |
 | `RELEASE_VIEWER_KEY_PASSWORD` | رمز کلید آن |
 
-اگر این چهار مورد را تنظیم نکنید، Viewer همچنان با همان کلید Admin امضا می‌شود (رفتار قبلی، بدون هیچ تغییری لازم).
+این چهار مورد باید تنظیم شوند. انتشار Viewer با کلید Admin مجاز نیست و Workflow در صورت نبود کلید مستقل متوقف می‌شود.
 
 ### کلید امضای Policy دسترسی (RSA — جایگزین HMAC قدیمی)
 
@@ -62,9 +62,25 @@ base64 -w0 release-key.jks > release-key.b64.txt
 | Secret | `ADMIN_POLICY_PRIVATE_KEY` | خروجی Base64 کلید خصوصی RSA (فقط برای build نسخه Admin استفاده می‌شود) |
 | Variable | `POLICY_PUBLIC_KEY` | خروجی Base64 کلید عمومی RSA (در هر دو Flavor امن است، چون فقط برای تأیید امضا به کار می‌رود) |
 
-روش ساخت این جفت‌کلید در `local.properties.example` توضیح داده شده (با `openssl`، یک‌بار روی کامپیوتر خودتان). کلید خصوصی هرگز نباید در گیت commit شود.
+روش ساخت این جفت‌کلید در `local.properties.example` توضیح داده شده (با `openssl`، یک‌بار روی کامپیوتر خودتان). کلید خصوصی هرگز نباید در گیت commit شود. **هشدار امنیتی:** چون Admin برای امضای آفلاین Policy از این کلید استفاده می‌کند، مقدار آن در BuildConfig نسخه Admin قرار می‌گیرد و از APK مدیر قابل استخراج است. این روش در برابر تحلیل‌گر APK مرز امنیتی مطمئن نیست. برای انتشار حساس، امضای Policy باید به سرویس یا ابزار امضای خارج از APK منتقل شود؛ این مورد هنوز در این بسته جایگزین نشده است.
 
 **ساخت `UPDATES_REPO_TOKEN`:** یک Fine-grained PAT بسازید (GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens) که فقط روی ریپازیتوری `tazieh-updates` دسترسی `Contents: Read and write` داشته باشد — نه روی کل حساب کاربری، تا اگر این توکن لو رفت، هیچ دسترسی به سورس اصلی ندهد.
+
+
+### امضای Update Manifest (الزامی)
+
+Manifest بروزرسانی علاوه بر SHA-256 فایل APK، باید امضای RSA/SHA-256 داشته باشد. کلید خصوصی نباید داخل هیچ APK قرار گیرد.
+
+1. یک جفت کلید مستقل RSA بسازید:
+   ```bash
+   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out update-manifest-private.pem
+   openssl pkey -in update-manifest-private.pem -pubout -outform DER | base64 -w0 > update-manifest-public.b64
+   ```
+2. محتوای `update-manifest-private.pem` را در Secret با نام `UPDATE_MANIFEST_PRIVATE_KEY` قرار دهید.
+3. محتوای `update-manifest-public.b64` را در Variable با نام `UPDATE_MANIFEST_PUBLIC_KEY` قرار دهید.
+4. Workflow تطبیق کلید عمومی و خصوصی را کنترل می‌کند و سپس Manifest امضاشده تولید می‌کند.
+
+کلید خصوصی را در مخزن، ZIP، APK یا فایل‌های قابل انتشار قرار ندهید. اگر این کلید افشا شد، باید جفت‌کلید جدید بسازید، کلید عمومی را در نسخه جدید برنامه pin کنید و سپس انتشار را انجام دهید.
 
 ### تب Variables (مقادیر غیرحساس):
 | نام | مثال مقدار |
@@ -82,7 +98,7 @@ base64 -w0 release-key.jks > release-key.b64.txt
 3. دکمه‌ی **"Run workflow"** را بزنید؛ اگر خواستید، «تغییرات این نسخه» را تایپ کنید (هر خط یک مورد، برای هر دو Admin و Viewer یکسان اعمال می‌شود).
 4. اجرا که تمام شد:
    - APK امضاشده‌ی هر دو Flavor ساخته می‌شود (با `versionCode` برابر شماره‌ی اجرای این workflow).
-   - `update.json` هر دو از روی همان APK واقعی ساخته می‌شود (packageName/versionCode/versionName/SHA-256 مستقیم از فایل خوانده می‌شود، نه دستی).
+   - `update.json` هر دو از روی همان APK واقعی ساخته و با RSA/SHA-256 امضا می‌شود (packageName/versionCode/versionName/SHA-256 مستقیم از فایل خوانده می‌شود، نه دستی).
    - هر دو APK + `update.json` به ریپازیتوری `tazieh-updates` commit و push می‌شوند.
    - یک نسخه‌ی پشتیبان از APKها هم به‌عنوان Artifact همان workflow run آپلود می‌شود (برای نصب دستی روی گوشی خودتان، چون این‌ها را باید یک‌بار خودتان هم نصب کنید).
 
@@ -91,5 +107,5 @@ base64 -w0 release-key.jks > release-key.b64.txt
 ## نکات مهم
 
 - اگر می‌خواهید این نسخه را روی گوشی خودتان هم نصب کنید، APK را از بخش **Artifacts** همان اجرای workflow دانلود کنید (چون امضایش با کلید Release واقعی است، اگر قبلاً نسخه‌ای با همین کلید نصب کرده باشید، جایگزین می‌شود نه پاک‌سازی).
-- ابزار داخل اپ («تنظیمات → ساخت فایل update.json») همچنان برای زمانی که بخواهید بدون CI، دستی و محلی یک بروزرسانی منتشر کنید باقی می‌ماند — این workflow جایگزینش نمی‌کند، فقط مسیر خودکار اضافه‌ای است.
+- ابزار داخل Admin فقط پیش‌نویس Manifest می‌سازد. این پیش‌نویس امضای دیجیتال ندارد و قابل انتشار نیست؛ Manifest نهایی باید با کلید خصوصی خارج از APK و از طریق اسکریپت CI امضا شود.
 - اگر یکی از Secrets/Variables تنظیم نشده باشد، workflow همان ابتدا با یک پیام واضح متوقف می‌شود (به‌جای شکست مبهم در وسط build).
