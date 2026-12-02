@@ -46,7 +46,7 @@ class DirectorOfficeWorkspaceOperationsTest {
 
         val ordered = dao.turnRows.values.sortedBy { it.sequenceIndex }
         assertEquals(listOf(50, 51, 52), ordered.map { it.turnNumber })
-        assertEquals(listOf("نوبت جاافتاده", "نوبت قبلی", "نوبت بعدی"), ordered.map { it.title })
+        assertEquals(listOf("امام حسین", "نوبت قبلی", "نوبت بعدی"), ordered.map { it.title })
         assertEquals(2, dao.participantRows.count { it.roleUid == "role-a" })
     }
 
@@ -506,7 +506,11 @@ class DirectorOfficeWorkspaceOperationsTest {
     fun `dialogue edit is recorded and previous text can be restored`() = runTest {
         val dao = FakeWorkspaceDao().apply {
             turnRows[1] = DirectorTurnEntity(id = 1, versionId = 20, turnNumber = 1, sequenceIndex = 0, title = "امام حسین")
-            segmentRows += DirectorTextSegmentEntity(id = 1, turnId = 1, segmentIndex = 0, text = "متن اولیه", sectionUid = "section-1")
+            participantRows += DirectorParticipantEntity(id = 1, turnId = 1, roleUid = "role-a", roleTitle = "امام حسین", isLead = true)
+            segmentRows += DirectorTextSegmentEntity(
+                id = 1, turnId = 1, segmentIndex = 0, text = "متن اولیه",
+                sectionUid = "section-1", sourceRoleUid = "role-a", sourceSectionUids = "section-1"
+            )
         }
         val repository = DaoDirectorOfficeWorkspaceRepository(dao)
 

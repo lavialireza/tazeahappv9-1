@@ -86,8 +86,11 @@ object ContentValidator {
         seen: MutableSet<String>,
         errors: MutableList<String>
     ) {
-        val uid = obj.optString("uid").trim()
-        if (uid.isNotBlank() && !seen.add(uid)) {
+        if (!obj.has("uid") || obj.isNull("uid")) return
+        val rawUid = obj.opt("uid")
+        val uid = (rawUid as? String)?.trim().orEmpty()
+        if (uid.isBlank()) return
+        if (!seen.add(uid)) {
             errors += "$kind دارای uid تکراری است: $uid"
         }
     }

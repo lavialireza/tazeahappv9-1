@@ -21,7 +21,7 @@ object DirectorOfficeHistorySnapshots {
                 append(enc(segment.sourceTaziehUid)).append('\t')
                 append(enc(segment.sourceRoleUid)).append('\t')
                 append(enc(segment.sourceSectionTitle)).append('\t')
-                append(enc(segment.sourceSectionUids)).append('\t')
+                append(enc(segment.sourceSectionUids.ifBlank { segment.sectionUid.orEmpty() })).append('\t')
                 append(enc(segment.sourceMethod)).append('\t')
                 append(enc(segment.sourceContentHash)).append('\n')
             }

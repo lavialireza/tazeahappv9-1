@@ -164,7 +164,7 @@ object DirectorOfficeWorkspaceOperations {
 
             // اگر روش انتخابی در متن فعلی چیزی پیدا نکند، دفتر تازه به‌صورت پیش‌نویس خالی
             // ذخیره می‌شود؛ اما هنگام بازسازی، اطلاعات قبلی هرگز بی‌صدا پاک نمی‌شوند.
-            if (method in setOf(DirectorOfficeSharedContract.ROLE_NUMBERED, DirectorOfficeSharedContract.SELECTOR) && numberedEntries.isEmpty() && existingTurns.isNotEmpty()) {
+            if (method == DirectorOfficeSharedContract.ROLE_NUMBERED && numberedEntries.isEmpty() && existingTurns.isNotEmpty()) {
                 error("در متن این مجلس نوبت شماره‌دار پیدا نشد؛ نوبت‌های قبلی حفظ شدند و تغییری در دفتر اعمال نشد.")
             }
             if (method == DirectorOfficeSharedContract.FULL_TEXT && fullTextRoleGroups.isEmpty() && existingTurns.isNotEmpty()) {
@@ -315,6 +315,9 @@ object DirectorOfficeWorkspaceOperations {
             }
             require(sameNumberTurns.none { turn -> dao.participants(turn.id).any { it.roleUid == roleUid.trim() } }) {
                 "این نقش قبلاً برای شماره ${DirectorOfficeWorkspaceUseCases.formatPersianNumber(turnNumber)} ثبت شده است."
+            }
+            if (sectionUid.isNullOrBlank() && sameNumberTurns.isNotEmpty() && matchingTurn == null) {
+                error("متن نقش جدید با متن نوبت ${DirectorOfficeWorkspaceUseCases.formatPersianNumber(turnNumber)} یکسان نیست؛ برای ثبت متن متفاوت از پیوند بخش کتابخانه استفاده کنید.")
             }
             if (matchingTurn != null) {
                 addParticipant(dao, matchingTurn.id, roleUid.trim(), roleTitle.trim(), false)
@@ -587,6 +590,9 @@ object DirectorOfficeWorkspaceOperations {
             DirectorOfficeWorkspaceUseCases.normalizeDialogueText(it.roleTitle) ==
                 DirectorOfficeWorkspaceUseCases.normalizeDialogueText(title)
         } }) { "این نقش قبلاً برای شماره $turnNumber ثبت شده است." }
+        require(sameNumberTurns.isEmpty() || matchingTurn != null) {
+            "متن نقش جدید با متن نوبت ${DirectorOfficeWorkspaceUseCases.formatPersianNumber(turnNumber)} یکسان نیست."
+        }
         if (matchingTurn != null) {
             addParticipant(
                 dao, matchingTurn.id,
