@@ -7,8 +7,10 @@ data class TextDiffSummary(val same: Int, val added: Int, val removed: Int, val 
 
 object TaziehTextDiff {
     fun compare(left: String, right: String): TextDiffSummary {
-        val a = left.replace("\r\n", "\n").replace('\r', '\n').lines()
-        val b = right.replace("\r\n", "\n").replace('\r', '\n').lines()
+        val normalizedLeft = left.replace("\r\n", "\n").replace('\r', '\n')
+        val normalizedRight = right.replace("\r\n", "\n").replace('\r', '\n')
+        val a = if (normalizedLeft.isEmpty()) emptyList() else normalizedLeft.lines()
+        val b = if (normalizedRight.isEmpty()) emptyList() else normalizedRight.lines()
         if (a.size.toLong() * b.size.toLong() > 250_000L) {
             val same = normalize(left) == normalize(right)
             val lines = if (same) a.mapIndexed { i, s -> DiffLine(DiffKind.SAME, s, i + 1, i + 1) }

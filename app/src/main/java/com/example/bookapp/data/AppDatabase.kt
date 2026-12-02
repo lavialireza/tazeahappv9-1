@@ -1241,9 +1241,9 @@ internal suspend fun mergeContentFromJson(
                     if (syncContext == null) {
                         db.sectionDao()
                             .getByRole(roleId)
-                            // Remove obsolete sections owned by any prior revision of
-                            // this majlis. Empty sourceUid denotes user-created/local data.
-                            .filter { it.sourceUid.isNotBlank() && it.uid !in seenSectionUids }
+                            // Remove only sections previously supplied by this exact source.
+                            // Other imported files and user-created/local data must survive.
+                            .filter { it.sourceUid == sourceUid && it.uid !in seenSectionUids }
                             .forEach { db.sectionDao().delete(it.id) }
                     }
                 }

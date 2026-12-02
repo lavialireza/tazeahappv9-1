@@ -7,8 +7,12 @@ import org.json.JSONObject
 object ContentValidator {
     fun validate(text: String): List<String> {
         val errors = mutableListOf<String>()
-        val root = try { JSONObject(text) } catch (_: Exception) { null }
-        val fields = if (root != null) root.optJSONArray("fields") else try { JSONArray(text) } catch (_: Exception) { null }
+        val trimmed = text.trim()
+        val fields = when {
+            trimmed.startsWith("[") -> try { JSONArray(trimmed) } catch (_: Exception) { null }
+            trimmed.startsWith("{") -> try { JSONObject(trimmed).optJSONArray("fields") } catch (_: Exception) { null }
+            else -> null
+        }
         if (fields == null) return listOf("ریشه فایل باید آرایه JSON یا شیء دارای fields باشد")
 
         val fieldUids = mutableSetOf<String>()
