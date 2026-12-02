@@ -955,7 +955,15 @@ fun AppNavigation(
                 showSyncServerSettings = !publicViewer,
                 showDatabaseDiagnostics = !publicViewer,
                 syncServerUrl = com.example.bookapp.data.SyncServerHelper.getServerUrl(context),
-                onSaveSyncServerUrl = { com.example.bookapp.data.SyncServerHelper.setServerUrl(context, it) },
+                onSaveSyncServerUrl = { value ->
+                    runCatching { com.example.bookapp.data.SyncServerHelper.setServerUrl(context, value) }
+                        .onSuccess {
+                            android.widget.Toast.makeText(context, "آدرس امن Sync ذخیره شد.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        .onFailure { error ->
+                            android.widget.Toast.makeText(context, error.message ?: "آدرس Sync معتبر نیست.", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                },
                 onSyncServer = { com.example.bookapp.data.SyncServerHelper.syncContent(context, db) },
                 db = db,
                 onBack = { navController.popBackStack() }

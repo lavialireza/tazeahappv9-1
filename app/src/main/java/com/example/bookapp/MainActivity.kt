@@ -78,7 +78,12 @@ class MainActivity : ComponentActivity() {
 
         // اگر اپ از طریق یک لینک taziehapp://section/{id} باز شده (اشتراک‌گذاری مستقیم یک بخش)
         val deepLinkSectionId = intent?.data?.let { uri ->
-            if (uri.scheme == "taziehapp" && uri.host == "section") uri.lastPathSegment?.toLongOrNull() else null
+            // Accept exactly taziehapp://section/<positive-long>; reject extra path,
+            // user-info, port, query and fragment components.
+            val validShape = uri.scheme == "taziehapp" && uri.host == "section" &&
+                uri.userInfo == null && uri.port == -1 && uri.query == null && uri.fragment == null &&
+                uri.pathSegments.size == 1
+            if (validShape) uri.lastPathSegment?.toLongOrNull()?.takeIf { it > 0L } else null
         }
 
         // مهاجرت تدریجی داده‌های قدیمی SharedPreferences به Room. این کار فقط داده‌های

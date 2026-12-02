@@ -337,7 +337,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text("آدرس Sync Server") },
-                    placeholder = { Text("http://192.168.1.10:8091") }
+                    placeholder = { Text("https://sync.example.org") }
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -556,17 +556,17 @@ fun SettingsScreen(
                         result.fold(
                             onSuccess = { manifest ->
                                 generatedManifest = manifest
-                                manifestMessage = "ساخته شد ✅ — پکیج: ${manifest.packageName} (${manifest.access})، نسخه: ${manifest.versionName} (build ${manifest.versionCode})\nSHA-256: ${manifest.sha256}"
+                                manifestMessage = "پیش‌نویس ساخته شد — پکیج: ${manifest.packageName} (${manifest.access})، نسخه: ${manifest.versionName} (build ${manifest.versionCode})\nSHA-256: ${manifest.sha256}\nاین فایل امضای دیجیتال ندارد و مستقیماً قابل انتشار نیست؛ باید در CI با کلید خصوصی Update Manifest امضا شود."
                             },
                             onFailure = { manifestMessage = "ساخت update.json ناموفق بود: ${it.message}" }
                         )
                     }
                 ) {
-                    Text("ساخت update.json")
+                    Text("ساخت پیش‌نویس Update Manifest")
                 }
                 if (generatedManifest != null) {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { saveManifestLauncher.launch("update.json") }) {
+                    OutlinedButton(onClick = { saveManifestLauncher.launch("update-draft.json") }) {
                         Text("ذخیره/اشتراک‌گذاری update.json")
                     }
                 }
