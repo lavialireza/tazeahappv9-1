@@ -14,10 +14,13 @@ import javax.crypto.spec.SecretKeySpec
  * encoded byte fragments and then hashed with SHA-256. R8/obfuscation is
  * enabled for Release builds.
  *
- * IMPORTANT: this is APK hardening, not absolute secrecy. An offline app must
- * eventually possess enough information to decrypt its packaged content.
- * The key format is versioned so future content updates can preserve backward
- * compatibility without changing the reader features.
+ * SECURITY LIMITATION (intentional and documented): because this is an offline
+ * viewer, the app must contain both ciphertext and enough key material to decrypt
+ * it. A determined APK analyst can recover the content. R8, fragmenting the key,
+ * or moving it to Android Keystore cannot make a shared offline asset key secret.
+ * Do not place confidential/licensed-only material in this bundle. Strong access
+ * control requires server-side delivery of per-install/per-user encrypted content.
+ * V1 remains supported to preserve all existing .taz assets.
  */
 object ContentProtectionHelper {
     private const val NONCE_SIZE = 12
@@ -28,10 +31,8 @@ object ContentProtectionHelper {
     private fun contentKey(version: Int): ByteArray {
         require(version == KEY_VERSION) { "نسخه کلید محتوای پشتیبانی‌نشده است" }
 
-        // Encoded fragments are deliberately stored as byte values rather than
-        // one readable password/string. The resulting material is identical to
-        // the previous V1 key material, so existing encrypted content remains
-        // compatible across app updates.
+        // Legacy V1 compatibility only. This is obfuscation, not a security
+        // boundary; see the class-level security limitation above.
         val fragments = arrayOf(
             byteArrayOf(0x54, 0x7A, 0x39, 0x21),
             byteArrayOf(0x69, 0x65, 0x68, 0x23),
@@ -53,7 +54,19 @@ object ContentProtectionHelper {
 
     fun readProtectedJson(context: Context, assetName: String): String {
         require(assetName.endsWith(".taz")) { "فایل محتوای محافظت‌شده نامعتبر است" }
-        val encrypted = context.assets.open("content/$assetName").use { it.readBytes() }
+        val encrypted = context.assets.open("content/$assetName").use { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                require(total <= 64 * 1024 * 1024) { "فایل محتوای Viewer بیش از حد مجاز است." }
+                output.write(buffer, 0, count)
+            }
+            output.toByteArray()
+        }
         require(encrypted.size > NONCE_SIZE) { "فایل محتوای محافظت‌شده نامعتبر است" }
 
         // V1 file format: [12-byte GCM nonce][ciphertext + 16-byte tag]

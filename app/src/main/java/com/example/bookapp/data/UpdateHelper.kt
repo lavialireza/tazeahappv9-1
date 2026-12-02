@@ -16,6 +16,9 @@ import java.io.FileInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.security.KeyFactory
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
 
 /** بررسی دستی بروزرسانی و دریافت APK داخل خود برنامه؛ استفاده عادی برنامه آفلاین باقی می‌ماند. */
 object UpdateHelper {
@@ -92,6 +95,29 @@ object UpdateHelper {
         }
     }
 
+    /** Verify the detached RSA signature over the exact canonical payload bytes. */
+    private fun verifyAndReadManifestPayload(envelope: JSONObject): ByteArray {
+        require(envelope.optInt("schema", -1) == 1) { "نسخه ساختار Update Manifest پشتیبانی نمی‌شود." }
+        require(envelope.optString("algorithm") == "SHA256withRSA") { "الگوریتم امضای Update Manifest پشتیبانی نمی‌شود." }
+        val encodedPayload = envelope.optString("payloadBase64")
+        val encodedSignature = envelope.optString("signature")
+        require(encodedPayload.isNotBlank() && encodedSignature.isNotBlank()) {
+            "فایل بروزرسانی امضای دیجیتال ندارد؛ بروزرسانی رد شد."
+        }
+        val publicKeyBase64 = BuildConfig.UPDATE_MANIFEST_PUBLIC_KEY
+        require(publicKeyBase64.isNotBlank()) { "کلید عمومی اعتبارسنجی Update Manifest در این نسخه تنظیم نشده است." }
+        val payload = android.util.Base64.decode(encodedPayload, android.util.Base64.NO_WRAP)
+        val signatureBytes = android.util.Base64.decode(encodedSignature, android.util.Base64.NO_WRAP)
+        val publicKey = KeyFactory.getInstance("RSA").generatePublic(
+            X509EncodedKeySpec(android.util.Base64.decode(publicKeyBase64, android.util.Base64.NO_WRAP))
+        )
+        val verifier = Signature.getInstance("SHA256withRSA")
+        verifier.initVerify(publicKey)
+        verifier.update(payload)
+        require(verifier.verify(signatureBytes)) { "امضای دیجیتال Update Manifest معتبر نیست؛ بروزرسانی رد شد." }
+        return payload
+    }
+
     /** یک آدرس سرور مشخص را بررسی می‌کند؛ در صورت هر خطا (شبکه، اعتبارسنجی و...) Exception پرتاب می‌کند
      * تا checkForUpdate بتواند آدرس پشتیبان بعدی را امتحان کند. */
     private fun fetchManifest(baseUrl: String, currentVersionCode: Int): UpdateInfo? {
@@ -103,7 +129,7 @@ object UpdateHelper {
             requestMethod = "GET"
             connectTimeout = 10000
             readTimeout = 15000
-            instanceFollowRedirects = true
+            instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "Tazieh-Android-Updater")
             setRequestProperty("Cache-Control", "no-cache, no-store")
@@ -111,12 +137,14 @@ object UpdateHelper {
         }
         try {
             if (connection.responseCode !in 200..299) {
-                throw IllegalStateException("بررسی بروزرسانی ناموفق بود: ${connection.responseCode}")
+                throw IllegalStateException("بررسی بروزرسانی ناموفق بود یا سرور Redirect داد: ${connection.responseCode}")
             }
             require(connection.url.protocol.equals("https", ignoreCase = true)) {
                 "سرور بروزرسانی به اتصال امن HTTPS منتقل نشد؛ بروزرسانی متوقف شد."
             }
-            val json = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+            val envelope = JSONObject(connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+            val payloadBytes = verifyAndReadManifestPayload(envelope)
+            val json = JSONObject(payloadBytes.toString(Charsets.UTF_8))
             // Use the actual variant package: official IDs are unchanged, while
             // test variants must match their independent .test package IDs.
             val expectedPackage = BuildConfig.APPLICATION_ID
@@ -175,7 +203,7 @@ object UpdateHelper {
         }
     }
 
-    /** خروجی ساخت فایل update.json برای یک APK مشخص. */
+    /** پیش‌نویس update manifest برای یک APK؛ این فایل امضای انتشار ندارد و قابل انتشار نیست. */
     data class GeneratedManifest(
         val file: File,
         val json: String,
@@ -189,9 +217,9 @@ object UpdateHelper {
     /**
      * فایل update.json را مستقیماً از روی یک فایل APK واقعی می‌سازد (نه از روی
      * مقادیر تایپ‌شده‌ی دستی)؛ نام پکیج/versionCode/versionName از خود APK
-     * خوانده می‌شوند تا با آدرس دانلودی که بعداً روی سرور می‌گذارید هماهنگ
-     * بمانند. کلید‌های خروجی دقیقاً همان قالبی است که checkForUpdate می‌خواند
-     * (packageName, access, versionCode, versionName, apkUrl, sha256, ...).
+     * خوانده می‌شوند. برای جلوگیری از قراردادن کلید خصوصی انتشار داخل APK،
+     * خروجی این تابع فقط پیش‌نویس است و باید در CI با کلید خصوصی خارج از برنامه
+     * امضا شود؛ UpdateHelper هیچ‌گاه پیش‌نویس بدون امضا را قبول نمی‌کند.
      */
     fun createUpdateManifest(
         context: Context,
@@ -222,7 +250,7 @@ object UpdateHelper {
         val apkSha256 = sha256(apkFile)
 
         val dir = File(context.filesDir, "updates").apply { mkdirs() }
-        val outFile = File(dir, "update-$access-$versionCode.json")
+        val outFile = File(dir, "update-$access-$versionCode.draft.json")
         val json = JSONObject().apply {
             put("packageName", packageName)
             put("access", access)
@@ -288,13 +316,13 @@ object UpdateHelper {
                 requestMethod = "GET"
                 connectTimeout = 15000
                 readTimeout = 30000
-                instanceFollowRedirects = true
+                instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/octet-stream")
                 setRequestProperty("User-Agent", "Tazieh-Android-Updater")
             }
             try {
                 if (connection.responseCode !in 200..299) {
-                    throw IllegalStateException("دریافت APK ناموفق بود: ${connection.responseCode}")
+                    throw IllegalStateException("دریافت APK ناموفق بود یا سرور Redirect داد: ${connection.responseCode}")
                 }
                 require(connection.url.protocol.equals("https", ignoreCase = true)) {
                     "دریافت APK به اتصال امن HTTPS منتقل نشد؛ بروزرسانی متوقف شد."

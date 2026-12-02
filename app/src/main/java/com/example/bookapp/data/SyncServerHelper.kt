@@ -30,24 +30,35 @@ import java.util.UUID
 object SyncServerHelper {
     private const val PREFS = "tazieh_sync"
     private const val KEY_URL = "server_url"
-    private const val KEY_TOKEN = "server_token"
     private const val DEFAULT_TIMEOUT = 20000
     private const val DATA_PREFIX_IMAGE = "data:image/jpeg;base64,"
     private const val DATA_PREFIX_AUDIO = "data:audio/mpeg;base64,"
 
-    fun getServerUrl(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun getServerUrl(context: Context): String {
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_URL, BuildConfig.SYNC_SERVER_URL)?.trim()?.removeSuffix("/").orEmpty()
+        return if (isValidHttpsBaseUrl(raw)) raw else ""
+    }
 
-    fun getServerToken(context: Context): String = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_TOKEN, "").orEmpty()
+    private fun isValidHttpsBaseUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() &&
+            uri.userInfo == null && uri.query == null && uri.fragment == null
+    }.getOrDefault(false)
 
-    fun setServerToken(context: Context, value: String) { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_TOKEN, value.trim()).apply() }
+    fun getServerToken(context: Context): String = SecureSyncTokenStore.get(context)
+
+    fun setServerToken(context: Context, value: String) = SecureSyncTokenStore.set(context, value)
 
     fun pendingSyncCount(context: Context): Int = OfflineSyncQueue.size(context)
 
     fun setServerUrl(context: Context, value: String) {
+        val normalized = value.trim().removeSuffix("/")
+        require(normalized.isBlank() || isValidHttpsBaseUrl(normalized)) {
+            "آدرس Sync فقط باید HTTPS معتبر باشد؛ HTTP پذیرفته نمی‌شود."
+        }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_URL, value.trim().removeSuffix("/")).apply()
+            .edit().putString(KEY_URL, normalized).apply()
     }
 
     suspend fun check(context: Context): Result<String> = withContext(Dispatchers.IO) {
@@ -217,9 +228,13 @@ object SyncServerHelper {
         val base = getServerUrl(context)
         if (base.isBlank()) return Result.failure(IllegalStateException("آدرس Sync Server تنظیم نشده است."))
         return runCatching {
-            val c = (URL(base + path).openConnection() as HttpURLConnection).apply {
+            require(isValidHttpsBaseUrl(base)) { "ارتباط Sync فقط از طریق HTTPS مجاز است." }
+            val target = URL(base + path)
+            require(target.protocol.equals("https", true)) { "ارتباط ناامن HTTP مسدود شد." }
+            val c = (target.openConnection() as HttpURLConnection).apply {
                 connectTimeout = DEFAULT_TIMEOUT
                 readTimeout = DEFAULT_TIMEOUT
+                instanceFollowRedirects = false
                 requestMethod = method
                 setRequestProperty("Accept", "application/json")
                 getServerToken(context).takeIf { it.isNotBlank() }?.let { setRequestProperty("X-Tazieh-Sync-Token", it) }
@@ -232,6 +247,8 @@ object SyncServerHelper {
             try {
                 if (body != null) c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                 val code = c.responseCode
+                require(code !in 300..399) { "تغییر مسیر سرور Sync مجاز نیست؛ آدرس HTTPS نهایی را مستقیماً وارد کنید." }
+                require(c.url.protocol.equals("https", true)) { "اتصال Sync از HTTPS خارج شد." }
                 val stream = if (code in 200..299) c.inputStream else c.errorStream
                 val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 if (code !in 200..299) error("Sync Server خطای HTTP $code${if (text.isBlank()) "" else ": $text"}")
@@ -375,14 +392,28 @@ object SyncServerHelper {
             put("uid", uid); put("fileName", label); put("caption", label); put("createdAt", iso(System.currentTimeMillis()))
         }
         if (kind == "image") o.put("taziehUid", parentUid) else o.put("sectionUid", parentUid)
-        if (path.startsWith("http://") || path.startsWith("https://")) {
+        if (path.startsWith("http://", ignoreCase = true) || path.startsWith("https://", ignoreCase = true)) {
+            require(path.startsWith("https://", ignoreCase = true)) {
+                "رسانه دارای آدرس HTTP ناامن است؛ ابتدا آن را به HTTPS منتقل کنید."
+            }
             o.put(if (kind == "image") "dataUrl" else "audioUrl", path)
         } else {
             val f = File(path)
             if (f.exists() && f.length() > 0) {
+                // Bound in-memory Base64 conversion to prevent oversized media from
+                // exhausting the process heap during a full-state sync.
+                val maxBytes = if (kind == "image") 12L * 1024L * 1024L else 25L * 1024L * 1024L
+                require(f.length() <= maxBytes) {
+                    "حجم فایل ${f.name} بیش از حد مجاز همگام‌سازی است (${maxBytes / (1024L * 1024L)} مگابایت)."
+                }
                 val mime = if (kind == "image") "image/jpeg" else "audio/mpeg"
-                val encoded = Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
-                o.put("dataUrl", "data:$mime;base64,$encoded")
+                val bytes = f.inputStream().use { input -> input.readBytes() }
+                try {
+                    val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    o.put("dataUrl", "data:$mime;base64,$encoded")
+                } finally {
+                    bytes.fill(0)
+                }
             } else {
                 o.put(if (kind == "image") "filePath" else "audioUrl", path)
             }
