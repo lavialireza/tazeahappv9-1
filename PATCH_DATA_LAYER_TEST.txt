@@ -1,0 +1,21 @@
+--- a/app/src/test/java/com/example/bookapp/data/DataLayerTest.kt
++++ b/app/src/test/java/com/example/bookapp/data/DataLayerTest.kt
+@@
+ package com.example.bookapp.data
+
++import com.example.bookapp.BuildConfig
+@@
+-import org.junit.Assert.assertTrue
++import org.junit.Assert.assertTrue
++import org.junit.Assert.assertFalse
+@@
+-        assertTrue(freshDb.dialogueDao().getByTazieh(freshTaziehId).any { it.uid == "dialogue-test" })
++        val dialogueWasRestored =
++            freshDb.dialogueDao().getByTazieh(freshTaziehId).any { it.uid == "dialogue-test" }
++        if (BuildConfig.PUBLIC_VIEWER) {
++            // گفتگوهای Viewer محلی‌اند و نباید وارد پشتیبان قابل‌انتقال شوند.
++            assertFalse(dialogueWasRestored)
++        } else {
++            // پشتیبان Admin باید گفتگوهای آرشیوی را با UID بازیابی کند.
++            assertTrue(dialogueWasRestored)
++        }
