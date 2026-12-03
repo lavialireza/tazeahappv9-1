@@ -75,6 +75,11 @@ jobs:
           [ -z "${UPDATES_REPO:-}" ] && missing="$missing UPDATES_REPO(variable)"
           [ -z "${UPDATE_BASE_URL_ADMIN:-}" ] && missing="$missing UPDATE_BASE_URL_ADMIN(variable)"
           [ -z "${UPDATE_BASE_URL_VIEWER:-}" ] && missing="$missing UPDATE_BASE_URL_VIEWER(variable)"
+          if [ -n "${UPDATES_REPO:-}" ] && ! [[ "$UPDATES_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            missing="$missing UPDATES_REPO(invalid-format-owner/repo)"
+          fi
+          [[ "${UPDATE_BASE_URL_ADMIN:-}" == https://* ]] || missing="$missing UPDATE_BASE_URL_ADMIN(must-be-https)"
+          [[ "${UPDATE_BASE_URL_VIEWER:-}" == https://* ]] || missing="$missing UPDATE_BASE_URL_VIEWER(must-be-https)"
           if [ -n "$missing" ]; then
             echo "ERROR: این مقادیر در Settings -> Secrets and variables تنظیم نشده‌اند:"
             for m in $missing; do echo "  - $m"; done
@@ -118,9 +123,11 @@ jobs:
           mkdir -p ci
           echo "${RELEASE_KEYSTORE_BASE64}" | base64 -d > ci/release-signing.jks
           test -s ci/release-signing.jks
+          keytool -list -keystore ci/release-signing.jks -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" >/dev/null
           if [ -n "${RELEASE_VIEWER_KEYSTORE_BASE64:-}" ]; then
             echo "${RELEASE_VIEWER_KEYSTORE_BASE64}" | base64 -d > ci/release-viewer-signing.jks
             test -s ci/release-viewer-signing.jks
+            keytool -list -keystore ci/release-viewer-signing.jks -storepass "$RELEASE_VIEWER_STORE_PASSWORD" -alias "$RELEASE_VIEWER_KEY_ALIAS" >/dev/null
             {
               echo "RELEASE_VIEWER_STORE_FILE=${GITHUB_WORKSPACE}/ci/release-viewer-signing.jks"
               echo "RELEASE_VIEWER_STORE_PASSWORD=${RELEASE_VIEWER_STORE_PASSWORD}"
