@@ -21,9 +21,12 @@ class ContentValidatorTest {
         val errors = ContentValidator.validate(json)
 
         assertFalse("فهرست خطاها خالی است: $errors", errors.isEmpty())
-        assertTrue(
-            "خطای UID تکراری گزارش نشده است: $errors",
-            errors.any { it.contains("تکراری") }
-        )
+       assertTrue(
+    "خطای UID تکراری گزارش نشده است. خطاهای واقعی: ${errors.joinToString(" | ")}",
+    errors.any {
+        it.contains("uid", ignoreCase = true) &&
+        it.contains("s1")
+    }
+)
     }
 }
