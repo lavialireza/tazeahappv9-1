@@ -34,7 +34,7 @@ base64 -w0 release-key.jks > release-key.b64.txt
 
 ## پیش‌نیاز ۳ — تنظیم Secrets و Variables در ریپازیتوری سورس
 
-در ریپازیتوری سورس اصلی: **Settings → Secrets and variables → Actions**
+در ریپازیتوری سورس اصلی: **Settings → Secrets and variables → Actions**. همچنین یک GitHub Environment با نام دقیق **production** بسازید و در صورت امکان Required reviewers را فعال کنید. Workflow فقط از شاخه main انتشار می‌دهد؛ شاخه main را نیز با Ruleset/Branch protection محافظت کنید.
 
 ### تب Secrets (مقادیر حساس):
 | نام | مقدار |
@@ -108,4 +108,12 @@ Manifest بروزرسانی علاوه بر SHA-256 فایل APK، باید ام
 
 - اگر می‌خواهید این نسخه را روی گوشی خودتان هم نصب کنید، APK را از بخش **Artifacts** همان اجرای workflow دانلود کنید (چون امضایش با کلید Release واقعی است، اگر قبلاً نسخه‌ای با همین کلید نصب کرده باشید، جایگزین می‌شود نه پاک‌سازی).
 - ابزار داخل Admin فقط پیش‌نویس Manifest می‌سازد. این پیش‌نویس امضای دیجیتال ندارد و قابل انتشار نیست؛ Manifest نهایی باید با کلید خصوصی خارج از APK و از طریق اسکریپت CI امضا شود.
-- اگر یکی از Secrets/Variables تنظیم نشده باشد، workflow همان ابتدا با یک پیام واضح متوقف می‌شود (به‌جای شکست مبهم در وسط build).
+- اگر یکی از Secrets/Variables لازم تنظیم نشده باشد، workflow در ابتدای اجرا با نام دقیق موارد ناقص متوقف می‌شود. کلیدهای مستقل Viewer و امضای Manifest نیز در همین بررسی اولیه کنترل می‌شوند. اجرای انتشار از شاخه‌ای غیر از main مجاز نیست.
+
+## کنترل‌های امنیتی تکمیلی
+
+- برای Environment با نام production گزینه Required reviewers را فعال کنید تا انتشار نیازمند تأیید دستی باشد.
+- برای شاخه main یک Ruleset/Branch protection فعال کنید: Pull Request اجباری، حداقل یک تأیید، الزام موفقیت آزمون‌های QA، و جلوگیری از force-push و حذف شاخه.
+- برای UPDATES_REPO_TOKEN فقط دسترسی Contents: Read and write به مخزن بروزرسانی بدهید؛ توکن را در log یا فایل‌های مخزن قرار ندهید.
+- Secrets را ترجیحاً در سطح Environment production نگه دارید، نه در فایل‌ها یا متغیرهای قابل‌نمایش. مقدار Secret از طریق API قابل بازیابی نیست؛ فقط نام و وضعیت تنظیم بودن آن قابل کنترل است.
+- در پایان انتشار، Workflow امضای APKها، متفاوت بودن گواهی Admin و Viewer، امضای Manifest و تطبیق SHA-256 را کنترل می‌کند.
