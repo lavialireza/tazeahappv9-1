@@ -367,7 +367,7 @@ fun AppNavigation(
                 showRehearsal = featureEnabled("training.rehearse"),
                 showGlossary = featureEnabled("dictionary.view"),
                 showGallery = featureEnabled("gallery.view"),
-                showCompare = featureEnabled("compare.view"),
+                showCompare = !publicViewer && featureEnabled("compare.view"),
                 onBack = { navController.popBackStack() }
             )
         }
