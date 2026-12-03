@@ -165,14 +165,14 @@ object UpdateHelper {
             require(minSupportedVersion >= 0 && minSupportedVersion <= buildNumber) {
                 "minSupportedVersion در update.json معتبر نیست؛ باید بین صفر و versionCode باشد."
             }
-            val forceUpdateFromManifest = json.optBoolean("forceUpdate", false)
-            if (buildNumber <= currentVersionCode) {
-                require(currentVersionCode >= minSupportedVersion) {
-                    "نسخه نصب‌شده دیگر پشتیبانی نمی‌شود (حداقل نسخه مجاز: $minSupportedVersion)، اما سرور نسخه جدیدتری ارائه نکرده است."
-                }
-                return null
-            }
-            val mandatoryUpdate = forceUpdateFromManifest || currentVersionCode < minSupportedVersion
+            val decision = UpdatePolicyRules.evaluate(
+                currentVersionCode = currentVersionCode,
+                updateVersionCode = buildNumber,
+                minSupportedVersion = minSupportedVersion,
+                forceUpdate = json.optBoolean("forceUpdate", false)
+            )
+            if (!decision.updateAvailable) return null
+            val mandatoryUpdate = decision.mandatory
 
             val apkUrlRaw = json.optString("apkUrl").trim()
             if (apkUrlRaw.isBlank()) {
@@ -309,6 +309,7 @@ object UpdateHelper {
                     }
                     val cachedIsValid = archiveInfo != null &&
                         archiveInfo.packageName == context.packageName &&
+                        archiveCode != null &&
                         archiveCode == info.buildNumber &&
                         archiveCode > installed.buildNumber &&
                         runCatching { validateSha256(apkFile, info.sha256) }.isSuccess
