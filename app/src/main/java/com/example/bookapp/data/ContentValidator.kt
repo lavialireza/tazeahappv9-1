@@ -1,4 +1,3 @@
-
 package com.example.bookapp.data
 
 import org.json.JSONArray
@@ -32,6 +31,8 @@ object ContentValidator {
             return listOf("ساختار JSON معتبر نیست")
         }
 
+        // Each entity type has its own UID namespace. Keep these sets outside
+        // every nested loop so duplicates are detected across the whole import.
         val fieldUids = mutableSetOf<String>()
         val taziehUids = mutableSetOf<String>()
         val roleUids = mutableSetOf<String>()
@@ -93,12 +94,7 @@ object ContentValidator {
                             continue
                         }
 
-                        registerUid(
-                            section,
-                            "Section",
-                            sectionUids,
-                            errors
-                        )
+                        registerUid(section, "Section", sectionUids, errors)
 
                         if (!section.has("content")) {
                             errors.add(
@@ -119,15 +115,14 @@ object ContentValidator {
         seen: MutableSet<String>,
         errors: MutableList<String>
     ) {
-        if (!obj.has("uid") || obj.isNull("uid")) return
+        val uid = obj.opt("uid")?.toString()?.trim().orEmpty()
+        if (uid.isBlank()) return
 
-        val uid = obj.optString("uid").trim()
-        if (uid.isEmpty()) return
-
-        if (seen.contains(uid)) {
+        // MutableSet.add returns false when this UID has already been seen.
+        // Using it as the single uniqueness check avoids a separate
+        // contains/add sequence and makes the duplicate decision atomic.
+        if (!seen.add(uid)) {
             errors.add("$kind دارای uid تکراری است: $uid")
-        } else {
-            seen.add(uid)
         }
     }
 }
