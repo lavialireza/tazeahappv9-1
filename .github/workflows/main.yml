@@ -91,6 +91,13 @@ jobs:
       - name: Run Admin and Viewer QA unit tests
         shell: bash
         run: gradle :app:testAdminQaUnitTest :app:testViewerQaUnitTest --stacktrace --warning-mode all
+        
+      - name: Show ContentValidator test failure details
+        if: always()
+        shell: bash
+        run: |
+          find app/build/test-results -name 'TEST-com.example.bookapp.data.ContentValidatorTest.xml' -print -exec cat {} \;
+
 
       - name: Verify package IDs, version, and Viewer assets
         shell: bash
