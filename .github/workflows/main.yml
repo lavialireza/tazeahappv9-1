@@ -3,8 +3,6 @@ name: Build Test APKs (Admin + Viewer)
 on:
   push:
     branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
   workflow_dispatch:
 
 # Test APKs are signed with the CI debug key, have distinct .test application IDs,
