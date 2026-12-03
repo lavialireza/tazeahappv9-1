@@ -93,10 +93,7 @@ object ContentValidator {
                             continue
                         }
 
-                        val sectionUid = section.optString("uid", "").trim()
-                        if (sectionUid.isNotEmpty() && !sectionUids.add(sectionUid)) {
-                            errors.add("Section دارای uid تکراری است: $sectionUid")
-                        }
+                        registerUid(section, "Section", sectionUids, errors)
 
                         if (!section.has("content")) {
                             errors.add(
