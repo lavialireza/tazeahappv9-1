@@ -31,12 +31,9 @@ object ContentValidator {
             return listOf("ساختار JSON معتبر نیست")
         }
 
-        // Each entity type has its own UID namespace. Keep these sets outside
-        // every nested loop so duplicates are detected across the whole import.
         val fieldUids = mutableSetOf<String>()
         val taziehUids = mutableSetOf<String>()
         val roleUids = mutableSetOf<String>()
-        val sectionUids = mutableSetOf<String>()
 
         for (fi in 0 until root.length()) {
             val field = root.optJSONObject(fi)
@@ -94,8 +91,6 @@ object ContentValidator {
                             continue
                         }
 
-                        registerUid(section, "Section", sectionUids, errors)
-
                         if (!section.has("content")) {
                             errors.add(
                                 "Section ${section.optString("uid", "")} فیلد content ندارد"
@@ -106,7 +101,55 @@ object ContentValidator {
             }
         }
 
+        // Run section UID validation as a separate recursive pass. This keeps
+        // section identity checks independent from the structural validation
+        // loops above and catches duplicates across every role and tazieh.
+        validateSectionUidDuplicates(root, errors)
+
         return errors
+    }
+
+    private fun validateSectionUidDuplicates(
+        root: JSONArray,
+        errors: MutableList<String>
+    ) {
+        val seenSectionUids = mutableSetOf<String>()
+
+        fun scan(value: Any?) {
+            when (value) {
+                is JSONObject -> {
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val child = value.opt(key)
+
+                        if (key == "sections" && child is JSONArray) {
+                            for (index in 0 until child.length()) {
+                                val section = child.optJSONObject(index) ?: continue
+                                val uid = section.opt("uid")?.toString()?.trim().orEmpty()
+                                if (uid.isBlank()) continue
+
+                                if (!seenSectionUids.add(uid)) {
+                                    errors.add(
+                                        "Section دارای uid تکراری است: $uid"
+                                    )
+                                }
+                            }
+                        }
+
+                        scan(child)
+                    }
+                }
+
+                is JSONArray -> {
+                    for (index in 0 until value.length()) {
+                        scan(value.opt(index))
+                    }
+                }
+            }
+        }
+
+        scan(root)
     }
 
     private fun registerUid(
@@ -118,9 +161,6 @@ object ContentValidator {
         val uid = obj.opt("uid")?.toString()?.trim().orEmpty()
         if (uid.isBlank()) return
 
-        // MutableSet.add returns false when this UID has already been seen.
-        // Using it as the single uniqueness check avoids a separate
-        // contains/add sequence and makes the duplicate decision atomic.
         if (!seen.add(uid)) {
             errors.add("$kind دارای uid تکراری است: $uid")
         }
