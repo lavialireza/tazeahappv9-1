@@ -2,7 +2,7 @@ name: Build Test APKs (Admin + Viewer)
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "fix/content-validator-section-uid-explicit" ]
   workflow_dispatch:
 
 # Test APKs are signed with the CI debug key, have distinct .test application IDs,
