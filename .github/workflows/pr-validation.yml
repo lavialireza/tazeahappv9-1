@@ -1,6 +1,8 @@
 name: Pull Request Validation
 
 on:
+  push:
+    branches: [ "security/**" ]
   pull_request:
     branches: [ "main" ]
 
