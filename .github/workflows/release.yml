@@ -24,8 +24,7 @@ on:
 permissions:
   contents: read
 
-# Optional GitHub Environment protection can be enabled on "production"
-# to require manual approval before a real release.
+# Configure Required reviewers on the GitHub Environment "production" before enabling production publication.
 
 
 # Only one production publication may modify the update repository at a time.
