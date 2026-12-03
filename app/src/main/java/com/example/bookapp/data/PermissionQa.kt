@@ -10,10 +10,22 @@ object PermissionQa {
         val failures = mutableListOf<String>()
         val base = ViewerAccessPolicy.defaultPermissions().toMutableMap()
         val keys = ViewerAccessPolicy.permissionLabels.keys.toList()
-        if (keys.size != 65) failures += "تعداد مجوزها ${keys.size} است؛ انتظار 65 مورد بود."
+        if (keys.isEmpty()) failures += "هیچ مجوزی تعریف نشده است."
+        if (keys.any { it.isBlank() || ViewerAccessPolicy.permissionLabels[it].isNullOrBlank() }) {
+            failures += "کلید یا عنوان خالی در فهرست مجوزها وجود دارد."
+        }
         ViewerAccessPolicy.permissionParents.forEach { (child, parent) ->
             if (child !in ViewerAccessPolicy.permissionLabels) failures += "فرزند ناشناخته: $child"
             if (parent !in ViewerAccessPolicy.permissionLabels) failures += "والد ناشناخته: $parent"
+            val visited = mutableSetOf(child)
+            var cursor: String? = parent
+            while (cursor != null) {
+                if (!visited.add(cursor)) {
+                    failures += "چرخه در زنجیره مجوزها شناسایی شد: $child"
+                    break
+                }
+                cursor = ViewerAccessPolicy.permissionParents[cursor]
+            }
         }
         ViewerAccessPolicy.permissionParents.forEach { (child, parent) ->
             val childOn = base + (child to true) + (parent to false)

@@ -161,7 +161,18 @@ object UpdateHelper {
 
             val buildNumber = json.optInt("versionCode", 0)
             if (buildNumber <= 0) throw IllegalStateException("versionCode در update.json معتبر نیست.")
-            if (buildNumber <= currentVersionCode) return null
+            val minSupportedVersion = json.optInt("minSupportedVersion", 0)
+            require(minSupportedVersion >= 0 && minSupportedVersion <= buildNumber) {
+                "minSupportedVersion در update.json معتبر نیست؛ باید بین صفر و versionCode باشد."
+            }
+            val decision = UpdatePolicyRules.evaluate(
+                currentVersionCode = currentVersionCode,
+                updateVersionCode = buildNumber,
+                minSupportedVersion = minSupportedVersion,
+                forceUpdate = json.optBoolean("forceUpdate", false)
+            )
+            if (!decision.updateAvailable) return null
+            val mandatoryUpdate = decision.mandatory
 
             val apkUrlRaw = json.optString("apkUrl").trim()
             if (apkUrlRaw.isBlank()) {
@@ -192,8 +203,8 @@ object UpdateHelper {
                 downloadUrl = apkUrl,
                 isReleaseApk = true,
                 versionName = json.optString("versionName", "build$buildNumber"),
-                minSupportedVersion = json.optInt("minSupportedVersion", 0),
-                forceUpdate = json.optBoolean("forceUpdate", false),
+                minSupportedVersion = minSupportedVersion,
+                forceUpdate = mandatoryUpdate,
                 releaseDate = json.optString("releaseDate", ""),
                 releaseNotes = notes,
                 sha256 = sha256
@@ -230,6 +241,7 @@ object UpdateHelper {
         releaseNotes: List<String> = emptyList()
     ): Result<GeneratedManifest> = runCatching {
         require(apkFile.isFile) { "فایل APK پیدا نشد." }
+        require(minSupportedVersion >= 0) { "حداقل نسخه پشتیبانی‌شده نمی‌تواند منفی باشد." }
         val trimmedUrl = apkUrl.trim()
         require(trimmedUrl.startsWith("https://")) { "آدرس دانلود APK باید با https:// شروع شود." }
 
@@ -246,6 +258,7 @@ object UpdateHelper {
         } else {
             archiveInfo.versionCode
         }
+        require(minSupportedVersion <= versionCode) { "حداقل نسخه پشتیبانی‌شده نمی‌تواند از نسخه انتشار جدیدتر باشد." }
         val versionName = archiveInfo.versionName ?: versionCode.toString()
         val apkSha256 = sha256(apkFile)
 
@@ -278,120 +291,123 @@ object UpdateHelper {
         onProgress: (percent: Int) -> Unit = {}
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            // فایل کامل را در filesDir نگه می‌داریم تا اگر کاربر دوباره همان
-            // بروزرسانی را درخواست کرد، APK دوباره از اینترنت دانلود نشود.
+            require(info.buildNumber > 0) { "شماره نسخه بروزرسانی نامعتبر است." }
+            require(info.downloadUrl.startsWith("https://")) { "آدرس دانلود APK باید امن (HTTPS) باشد." }
+            require(info.minSupportedVersion >= 0 && info.minSupportedVersion <= info.buildNumber) {
+                "حداقل نسخه پشتیبانی‌شده در اطلاعات بروزرسانی معتبر نیست."
+            }
+
             val updateDir = File(context.filesDir, "updates").apply { mkdirs() }
             val apkFile = File(updateDir, "tazieh-update-${info.buildNumber}.apk")
             val partialFile = File(updateDir, "tazieh-update-${info.buildNumber}.apk.part")
-
-            // فقط فایل نهایی را قابل نصب می‌دانیم؛ فایل .part ممکن است ناقص باشد.
-            // اگر APK ذخیره‌شده دیگر از نسخه نصب‌شده جدیدتر نیست، آن را دوباره نصب نکن.
-            if (apkFile.exists() && apkFile.length() > 0L) {
-                val installed = getInstalledVersion(context)
-                val archiveInfo = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
-                val archiveCode = archiveInfo?.let {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) it.longVersionCode.toInt() else it.versionCode
-                }
-                val samePackage = archiveInfo?.packageName == context.packageName
-                if (archiveCode != null && samePackage && archiveCode > installed.buildNumber) {
-                    validateSha256(apkFile, info.sha256)
-                    // ملاک نصب، نسخه واقعی داخل خود APK است؛ برچسب Release گیت‌هاب
-                    // فقط برای پیدا کردن بروزرسانی استفاده می‌شود و ممکن است با
-                    // versionCode داخلی APK قدیمی/متفاوت باشد.
-                    onProgress(100)
-                    withContext(Dispatchers.Main) { installApk(context, apkFile) }
-                    return@runCatching
-                }
-                if (archiveCode != null && samePackage && archiveCode <= installed.buildNumber) {
-                    apkFile.delete()
-                    throw IllegalStateException(
-                        "فایل APK موجود (نسخه $archiveCode) از نسخه نصب‌شده (${installed.buildNumber}) جدیدتر نیست؛ بروزرسانی متوقف شد."
-                    )
-                }
-                apkFile.delete()
-            }
-            if (partialFile.exists()) partialFile.delete()
-
-            val connection = (URL(info.downloadUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 15000
-                readTimeout = 30000
-                instanceFollowRedirects = false
-                setRequestProperty("Accept", "application/octet-stream")
-                setRequestProperty("User-Agent", "Tazieh-Android-Updater")
-            }
             try {
-                if (connection.responseCode !in 200..299) {
-                    throw IllegalStateException("دریافت APK ناموفق بود یا سرور Redirect داد: ${connection.responseCode}")
+                if (apkFile.exists()) {
+                    val installed = getInstalledVersion(context)
+                    val archiveInfo = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+                    val archiveCode = archiveInfo?.let {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) it.longVersionCode.toInt() else it.versionCode
+                    }
+                    val cachedIsValid = archiveInfo != null &&
+                        archiveInfo.packageName == context.packageName &&
+                        archiveCode != null &&
+                        archiveCode == info.buildNumber &&
+                        archiveCode > installed.buildNumber &&
+                        runCatching { validateSha256(apkFile, info.sha256) }.isSuccess
+
+                    if (cachedIsValid) {
+                        onProgress(100)
+                        withContext(Dispatchers.Main) { installApk(context, apkFile) }
+                        return@runCatching
+                    }
+                    apkFile.delete()
                 }
-                require(connection.url.protocol.equals("https", ignoreCase = true)) {
-                    "دریافت APK به اتصال امن HTTPS منتقل نشد؛ بروزرسانی متوقف شد."
+
+                partialFile.delete()
+                val connection = (URL(info.downloadUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15000
+                    readTimeout = 30000
+                    instanceFollowRedirects = false
+                    setRequestProperty("Accept", "application/octet-stream")
+                    setRequestProperty("User-Agent", "Tazieh-Android-Updater")
+                    setRequestProperty("Cache-Control", "no-cache, no-store")
                 }
-                val total = connection.contentLengthLong
-                if (total > MAX_APK_BYTES) throw IllegalStateException("حجم APK بروزرسانی بیش از حد مجاز است.")
-                var received = 0L
-                var lastPercent = -1
-                connection.inputStream.use { input ->
-                    partialFile.outputStream().use { output ->
-                        val buffer = ByteArray(32 * 1024)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            received += count
-                            if (received > MAX_APK_BYTES) {
-                                throw IllegalStateException("حجم APK بروزرسانی بیش از حد مجاز است.")
-                            }
-                            output.write(buffer, 0, count)
-                            if (total > 0) {
-                                val percent = ((received * 100L) / total).toInt().coerceIn(0, 100)
-                                if (percent != lastPercent) {
-                                    lastPercent = percent
-                                    onProgress(percent)
+                try {
+                    if (connection.responseCode !in 200..299) {
+                        throw IllegalStateException("دریافت APK ناموفق بود یا سرور Redirect داد: ${connection.responseCode}")
+                    }
+                    require(connection.url.protocol.equals("https", ignoreCase = true)) {
+                        "دریافت APK به اتصال امن HTTPS منتقل نشد؛ بروزرسانی متوقف شد."
+                    }
+                    val total = connection.contentLengthLong
+                    if (total > MAX_APK_BYTES) throw IllegalStateException("حجم APK بروزرسانی بیش از حد مجاز است.")
+                    var received = 0L
+                    var lastPercent = -1
+                    connection.inputStream.use { input ->
+                        partialFile.outputStream().use { output ->
+                            val buffer = ByteArray(32 * 1024)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                received += count
+                                if (received > MAX_APK_BYTES) {
+                                    throw IllegalStateException("حجم APK بروزرسانی بیش از حد مجاز است.")
+                                }
+                                output.write(buffer, 0, count)
+                                if (total > 0) {
+                                    val percent = ((received * 100L) / total).toInt().coerceIn(0, 100)
+                                    if (percent != lastPercent) {
+                                        lastPercent = percent
+                                        onProgress(percent)
+                                    }
                                 }
                             }
                         }
                     }
+                    if (total > 0L && received != total) {
+                        throw IllegalStateException("دریافت APK ناقص بود؛ فایل موقت حذف شد.")
+                    }
+                } finally {
+                    connection.disconnect()
+                }
+
+                if (!partialFile.exists() || partialFile.length() == 0L) {
+                    throw IllegalStateException("فایل APK کامل دریافت نشد")
+                }
+                if (!partialFile.renameTo(apkFile)) {
+                    throw IllegalStateException("ذخیره فایل APK نهایی ناموفق بود")
+                }
+
+                try {
+                    validateSha256(apkFile, info.sha256)
+                    val downloadedInfo = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+                        ?: throw IllegalStateException("فایل دریافت‌شده یک APK معتبر نیست.")
+                    val downloadedCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        downloadedInfo.longVersionCode.toInt()
+                    } else {
+                        downloadedInfo.versionCode
+                    }
+                    require(downloadedInfo.packageName == context.packageName) {
+                        "این APK مربوط به همین برنامه نیست؛ بروزرسانی متوقف شد."
+                    }
+                    require(downloadedCode == info.buildNumber) {
+                        "شماره نسخه داخل APK با Manifest امضاشده مطابقت ندارد؛ بروزرسانی متوقف شد."
+                    }
+                    val installedAfterDownload = getInstalledVersion(context)
+                    require(downloadedCode > installedAfterDownload.buildNumber) {
+                        "نسخه APK دریافت‌شده (${downloadedCode}) از نسخه نصب‌شده (${installedAfterDownload.buildNumber}) جدیدتر نیست؛ بروزرسانی متوقف شد."
+                    }
+                } catch (validationError: Throwable) {
+                    apkFile.delete()
+                    throw validationError
+                }
+
+                onProgress(100)
+                withContext(Dispatchers.Main) {
+                    installApk(context, apkFile)
                 }
             } finally {
-                connection.disconnect()
-            }
-
-            if (!partialFile.exists() || partialFile.length() == 0L) {
-                throw IllegalStateException("فایل APK کامل دریافت نشد")
-            }
-            if (apkFile.exists()) apkFile.delete()
-            if (!partialFile.renameTo(apkFile)) {
-                throw IllegalStateException("ذخیره فایل APK نهایی ناموفق بود")
-            }
-
-            // قبل از نصب، نسخه واقعی داخل APK را بررسی می‌کنیم.
-            // مهم: شماره tag گیت‌هاب فقط برای پیدا کردن Release است و الزاماً
-            // نباید با versionCode داخلی APK مقایسه شود. ملاک نصب فقط این است
-            // که APK متعلق به همین package و جدیدتر از نسخه نصب‌شده باشد.
-            validateSha256(apkFile, info.sha256)
-
-            val downloadedInfo = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
-                ?: throw IllegalStateException("فایل دریافت‌شده یک APK معتبر نیست.")
-            val downloadedCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                downloadedInfo.longVersionCode.toInt()
-            } else {
-                downloadedInfo.versionCode
-            }
-            if (downloadedInfo.packageName != context.packageName) {
-                apkFile.delete()
-                throw IllegalStateException("این APK مربوط به همین برنامه نیست؛ بروزرسانی متوقف شد.")
-            }
-            val installedAfterDownload = getInstalledVersion(context)
-            if (downloadedCode <= installedAfterDownload.buildNumber) {
-                apkFile.delete()
-                throw IllegalStateException(
-                    "نسخه APK دریافت‌شده (${downloadedCode}) از نسخه نصب‌شده (${installedAfterDownload.buildNumber}) جدیدتر نیست؛ بروزرسانی متوقف شد."
-                )
-            }
-
-            onProgress(100)
-            withContext(Dispatchers.Main) {
-                installApk(context, apkFile)
+                partialFile.delete()
             }
         }
     }

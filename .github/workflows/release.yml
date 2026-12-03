@@ -24,8 +24,7 @@ on:
 permissions:
   contents: read
 
-# Optional GitHub Environment protection can be enabled on "production"
-# to require manual approval before a real release.
+# Configure Required reviewers on the GitHub Environment "production" before enabling production publication.
 
 
 # Only one production publication may modify the update repository at a time.
@@ -35,11 +34,24 @@ concurrency:
 
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     environment: production
     steps:
+      - name: Confirm protected release branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_REF}" = "refs/heads/main" || {
+            echo "انتشار رسمی فقط از شاخه main مجاز است." >&2
+            exit 1
+          }
+
       - name: Checkout source repo
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Check required secrets and variables are configured
         shell: bash
@@ -50,10 +62,23 @@ jobs:
           [ -z "${RELEASE_STORE_PASSWORD:-}" ] && missing="$missing RELEASE_STORE_PASSWORD(secret)"
           [ -z "${RELEASE_KEY_ALIAS:-}" ] && missing="$missing RELEASE_KEY_ALIAS(secret)"
           [ -z "${RELEASE_KEY_PASSWORD:-}" ] && missing="$missing RELEASE_KEY_PASSWORD(secret)"
+          [ -z "${RELEASE_VIEWER_KEYSTORE_BASE64:-}" ] && missing="$missing RELEASE_VIEWER_KEYSTORE_BASE64(secret)"
+          [ -z "${RELEASE_VIEWER_STORE_PASSWORD:-}" ] && missing="$missing RELEASE_VIEWER_STORE_PASSWORD(secret)"
+          [ -z "${RELEASE_VIEWER_KEY_ALIAS:-}" ] && missing="$missing RELEASE_VIEWER_KEY_ALIAS(secret)"
+          [ -z "${RELEASE_VIEWER_KEY_PASSWORD:-}" ] && missing="$missing RELEASE_VIEWER_KEY_PASSWORD(secret)"
+          [ -z "${ADMIN_POLICY_PRIVATE_KEY:-}" ] && missing="$missing ADMIN_POLICY_PRIVATE_KEY(secret)"
+          [ -z "${UPDATE_MANIFEST_PRIVATE_KEY:-}" ] && missing="$missing UPDATE_MANIFEST_PRIVATE_KEY(secret)"
+          [ -z "${POLICY_PUBLIC_KEY:-}" ] && missing="$missing POLICY_PUBLIC_KEY(variable)"
+          [ -z "${UPDATE_MANIFEST_PUBLIC_KEY:-}" ] && missing="$missing UPDATE_MANIFEST_PUBLIC_KEY(variable)"
           [ -z "${UPDATES_REPO_TOKEN:-}" ] && missing="$missing UPDATES_REPO_TOKEN(secret)"
           [ -z "${UPDATES_REPO:-}" ] && missing="$missing UPDATES_REPO(variable)"
           [ -z "${UPDATE_BASE_URL_ADMIN:-}" ] && missing="$missing UPDATE_BASE_URL_ADMIN(variable)"
           [ -z "${UPDATE_BASE_URL_VIEWER:-}" ] && missing="$missing UPDATE_BASE_URL_VIEWER(variable)"
+          if [ -n "${UPDATES_REPO:-}" ] && ! [[ "$UPDATES_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            missing="$missing UPDATES_REPO(invalid-format-owner/repo)"
+          fi
+          [[ "${UPDATE_BASE_URL_ADMIN:-}" == https://* ]] || missing="$missing UPDATE_BASE_URL_ADMIN(must-be-https)"
+          [[ "${UPDATE_BASE_URL_VIEWER:-}" == https://* ]] || missing="$missing UPDATE_BASE_URL_VIEWER(must-be-https)"
           if [ -n "$missing" ]; then
             echo "ERROR: این مقادیر در Settings -> Secrets and variables تنظیم نشده‌اند:"
             for m in $missing; do echo "  - $m"; done
@@ -70,6 +95,14 @@ jobs:
           UPDATES_REPO: ${{ vars.UPDATES_REPO }}
           UPDATE_BASE_URL_ADMIN: ${{ vars.UPDATE_BASE_URL_ADMIN }}
           UPDATE_BASE_URL_VIEWER: ${{ vars.UPDATE_BASE_URL_VIEWER }}
+          RELEASE_VIEWER_KEYSTORE_BASE64: ${{ secrets.RELEASE_VIEWER_KEYSTORE_BASE64 }}
+          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.RELEASE_VIEWER_STORE_PASSWORD }}
+          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_VIEWER_KEY_ALIAS }}
+          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_VIEWER_KEY_PASSWORD }}
+          ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
+          UPDATE_MANIFEST_PRIVATE_KEY: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY }}
+          POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -89,9 +122,11 @@ jobs:
           mkdir -p ci
           echo "${RELEASE_KEYSTORE_BASE64}" | base64 -d > ci/release-signing.jks
           test -s ci/release-signing.jks
+          keytool -list -keystore ci/release-signing.jks -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" >/dev/null
           if [ -n "${RELEASE_VIEWER_KEYSTORE_BASE64:-}" ]; then
             echo "${RELEASE_VIEWER_KEYSTORE_BASE64}" | base64 -d > ci/release-viewer-signing.jks
             test -s ci/release-viewer-signing.jks
+            keytool -list -keystore ci/release-viewer-signing.jks -storepass "$RELEASE_VIEWER_STORE_PASSWORD" -alias "$RELEASE_VIEWER_KEY_ALIAS" >/dev/null
             {
               echo "RELEASE_VIEWER_STORE_FILE=${GITHUB_WORKSPACE}/ci/release-viewer-signing.jks"
               echo "RELEASE_VIEWER_STORE_PASSWORD=${RELEASE_VIEWER_STORE_PASSWORD}"
