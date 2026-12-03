@@ -3,7 +3,17 @@ package com.example.bookapp.data
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+/**
+ * ContentValidator uses Android's org.json implementation. Run these tests
+ * with Robolectric so JSONObject/JSONArray execute real parsing behavior
+ * instead of android.jar's default-value stubs.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE)
 class ContentValidatorTest {
 
     @Test
