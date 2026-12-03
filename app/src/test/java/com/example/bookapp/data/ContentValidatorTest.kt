@@ -1,4 +1,3 @@
-
 package com.example.bookapp.data
 
 import org.junit.Assert.assertFalse
@@ -21,12 +20,27 @@ class ContentValidatorTest {
         val errors = ContentValidator.validate(json)
 
         assertFalse("فهرست خطاها خالی است: $errors", errors.isEmpty())
-       assertTrue(
-    "خطای UID تکراری گزارش نشده است. خطاهای واقعی: ${errors.joinToString(" | ")}",
-    errors.any {
-        it.contains("uid", ignoreCase = true) &&
-        it.contains("s1")
+        assertTrue(
+            "خطای UID تکراری گزارش نشده است. خطاهای واقعی: ${errors.joinToString(" | ")}",
+            errors.any {
+                it.contains("uid", ignoreCase = true) &&
+                    it.contains("s1")
+            }
+        )
     }
-)
+
+    @Test
+    fun `duplicate section uid across roles is rejected`() {
+        val json = """[{"uid":"f1","title":"اصفهان","taziehs":[{"uid":"t1","title":"عاشورا","roles":[{"uid":"r1","title":"امام","sections":[{"uid":"s1","title":"بخش اول","content":"متن"}]},{"uid":"r2","title":"حر","sections":[{"uid":"s1","title":"بخش دوم","content":"متن"}]}]}]}]"""
+
+        val errors = ContentValidator.validate(json)
+
+        assertTrue(
+            "UID تکراری بخش‌ها در نقش‌های مختلف شناسایی نشد: ${errors.joinToString(" | ")}",
+            errors.any {
+                it.contains("uid", ignoreCase = true) &&
+                    it.contains("s1")
+            }
+        )
     }
 }

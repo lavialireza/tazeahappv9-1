@@ -1,4 +1,3 @@
-
 package com.example.bookapp.data
 
 import org.json.JSONArray
@@ -35,7 +34,6 @@ object ContentValidator {
         val fieldUids = mutableSetOf<String>()
         val taziehUids = mutableSetOf<String>()
         val roleUids = mutableSetOf<String>()
-        val sectionUids = mutableSetOf<String>()
 
         for (fi in 0 until root.length()) {
             val field = root.optJSONObject(fi)
@@ -93,13 +91,6 @@ object ContentValidator {
                             continue
                         }
 
-                        registerUid(
-                            section,
-                            "Section",
-                            sectionUids,
-                            errors
-                        )
-
                         if (!section.has("content")) {
                             errors.add(
                                 "Section ${section.optString("uid", "")} فیلد content ندارد"
@@ -110,7 +101,54 @@ object ContentValidator {
             }
         }
 
+        validateSectionUidDuplicates(root, errors)
         return errors
+    }
+
+    /**
+     * Checks every "sections" array recursively, independently from the
+     * structural validation loops, so duplicate section UIDs cannot be
+     * missed across different roles, taziehs, or nested content groups.
+     */
+    private fun validateSectionUidDuplicates(
+        root: JSONArray,
+        errors: MutableList<String>
+    ) {
+        val seenSectionUids = mutableSetOf<String>()
+
+        fun scan(value: Any?) {
+            when (value) {
+                is JSONObject -> {
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val child = value.opt(key)
+
+                        if (key == "sections" && child is JSONArray) {
+                            for (index in 0 until child.length()) {
+                                val section = child.optJSONObject(index) ?: continue
+                                val uid = section.opt("uid")?.toString()?.trim().orEmpty()
+                                if (uid.isBlank()) continue
+
+                                if (!seenSectionUids.add(uid)) {
+                                    errors.add("Section دارای uid تکراری است: $uid")
+                                }
+                            }
+                        }
+
+                        scan(child)
+                    }
+                }
+
+                is JSONArray -> {
+                    for (index in 0 until value.length()) {
+                        scan(value.opt(index))
+                    }
+                }
+            }
+        }
+
+        scan(root)
     }
 
     private fun registerUid(
@@ -119,15 +157,11 @@ object ContentValidator {
         seen: MutableSet<String>,
         errors: MutableList<String>
     ) {
-        if (!obj.has("uid") || obj.isNull("uid")) return
+        val uid = obj.opt("uid")?.toString()?.trim().orEmpty()
+        if (uid.isBlank()) return
 
-        val uid = obj.optString("uid").trim()
-        if (uid.isEmpty()) return
-
-        if (seen.contains(uid)) {
+        if (!seen.add(uid)) {
             errors.add("$kind دارای uid تکراری است: $uid")
-        } else {
-            seen.add(uid)
         }
     }
 }
