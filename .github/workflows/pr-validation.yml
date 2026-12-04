@@ -38,6 +38,27 @@ jobs:
       - name: Run Admin and Viewer QA unit tests
         run: gradle :app:testAdminQaUnitTest :app:testViewerQaUnitTest --stacktrace --warning-mode all
 
+      # Release signing guards must fail closed when no signing credentials are supplied.
+      # This PR workflow intentionally has no access to repository secrets.
+      - name: Verify Admin and Viewer Release signing guards reject missing credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if gradle :app:assembleAdminRelease --stacktrace > admin-release-guard.log 2>&1; then
+            echo "ERROR: Admin Release unexpectedly succeeded without signing credentials."
+            cat admin-release-guard.log
+            exit 1
+          fi
+          grep -F "Admin Release requires its independent signing credentials" admin-release-guard.log
+
+          if gradle :app:assembleViewerRelease --stacktrace > viewer-release-guard.log 2>&1; then
+            echo "ERROR: Viewer Release unexpectedly succeeded without signing credentials."
+            cat viewer-release-guard.log
+            exit 1
+          fi
+          grep -F "Viewer Release requires its independent signing credentials" viewer-release-guard.log
+
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
