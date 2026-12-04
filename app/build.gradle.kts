@@ -69,7 +69,16 @@ val adminTestUpdateServerUrlsJoined = testUpdateUrls("UPDATE_SERVER_ADMIN_TEST_U
 val viewerTestUpdateServerUrlsJoined = testUpdateUrls("UPDATE_SERVER_VIEWER_TEST_URLS")
 
 val storeFilePath = signingProp("RELEASE_STORE_FILE")
-val hasReleaseSigning = storeFilePath != null
+val adminStorePassword = signingProp("RELEASE_STORE_PASSWORD")
+val adminKeyAlias = signingProp("RELEASE_KEY_ALIAS")
+val adminKeyPassword = signingProp("RELEASE_KEY_PASSWORD")
+// Admin Release signing is considered configured only when every credential is present.
+val hasReleaseSigning = listOf(
+    storeFilePath,
+    adminStorePassword,
+    adminKeyAlias,
+    adminKeyPassword
+).all { !it.isNullOrBlank() }
 // کلید امضای اختیاری و جداگانه برای Viewer (توصیه امنیتی: Admin و Viewer با دو
 // کلید متفاوت امضا شوند تا اگر یکی لو رفت، دیگری مستقل بماند). اگر تنظیم نشود،
 // Viewer همچنان با همان کلید Admin امضا می‌شود (رفتار قبلی، سازگار به عقب).
@@ -231,9 +240,8 @@ android {
             // امضای Release هر flavor در productFlavors بالا تنظیم شده (نه اینجا)
             // تا Admin و Viewer بتوانند کلید جدا داشته باشند — اگر اینجا هم ست
             // می‌شد، چون سطح buildType اولویت بالاتری از flavor دارد، امضای
-            // جداگانه‌ی Viewer را بی‌اثر می‌کرد. اگر هیچ کلیدی تنظیم نشده باشد
-            // (مثلاً CI بدون secret)، APK بدون امضا ساخته می‌شود تا Build نشکند؛
-            // چنین APK ای فقط برای تست داخلی قابل‌نصب است، نه انتشار در فروشگاه.
+            // جداگانه‌ی Viewer را بی‌اثر می‌کرد. ساخت Admin Release بدون کلید
+            // مستقل و کامل در مرحله‌ی اعتبارسنجی task متوقف خواهد شد.
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         // Independently installable QA builds: app IDs are suffixed with .test,
@@ -340,6 +348,34 @@ dependencies {
     testImplementation("androidx.test:core:1.5.0")
     testImplementation("androidx.room:room-testing:2.6.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
+}
+
+// Official Admin releases must never be produced without their own complete signing credentials.
+tasks.configureEach {
+    if (name.contains("AdminRelease", ignoreCase = true) &&
+        (name.startsWith("assemble") || name.startsWith("bundle"))) {
+        doFirst {
+            val requiredAdminSigning = mapOf(
+                "RELEASE_STORE_FILE" to signingProp("RELEASE_STORE_FILE"),
+                "RELEASE_STORE_PASSWORD" to signingProp("RELEASE_STORE_PASSWORD"),
+                "RELEASE_KEY_ALIAS" to signingProp("RELEASE_KEY_ALIAS"),
+                "RELEASE_KEY_PASSWORD" to signingProp("RELEASE_KEY_PASSWORD")
+            )
+            val missing = requiredAdminSigning.filterValues { it.isNullOrBlank() }.keys
+            if (missing.isNotEmpty()) {
+                throw GradleException(
+                    "Admin Release requires its independent signing credentials. Missing: ${missing.joinToString()}"
+                )
+            }
+
+            val adminKeystore = file(requiredAdminSigning.getValue("RELEASE_STORE_FILE")!!)
+            if (!adminKeystore.isFile) {
+                throw GradleException(
+                    "Admin Release keystore does not exist or is not a file: ${adminKeystore.absolutePath}"
+                )
+            }
+        }
+    }
 }
 
 // Official Viewer releases must never silently fall back to the Admin signing key.
