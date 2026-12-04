@@ -359,7 +359,7 @@ dependencies {
 // Official Admin releases must never be produced without their own complete signing credentials.
 tasks.configureEach {
     if (name.contains("AdminRelease", ignoreCase = true) &&
-        (name.startsWith("assemble") || name.startsWith("bundle"))) {
+        (name.startsWith("assemble") || name.startsWith("bundle") || name == "validateSigningAdminRelease")) {
         doFirst {
             val requiredAdminSigning = mapOf(
                 "RELEASE_STORE_FILE" to signingProp("RELEASE_STORE_FILE"),
@@ -387,7 +387,7 @@ tasks.configureEach {
 // Official Viewer releases must never silently fall back to the Admin signing key.
 tasks.configureEach {
     if (name.contains("ViewerRelease", ignoreCase = true) &&
-        (name.startsWith("assemble") || name.startsWith("bundle"))) {
+        (name.startsWith("assemble") || name.startsWith("bundle") || name == "validateSigningViewerRelease")) {
         doFirst {
             val requiredViewerSigning = mapOf(
                 "RELEASE_VIEWER_STORE_FILE" to signingProp("RELEASE_VIEWER_STORE_FILE"),
