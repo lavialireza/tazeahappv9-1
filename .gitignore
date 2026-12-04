@@ -14,3 +14,10 @@ local.properties
 # OS/editor files
 .DS_Store
 Thumbs.db
+
+# Additional local signing/private-key exports (never commit these files)
+*.pem
+*.p12
+*.pfx
+*.b64
+*.b64.txt
