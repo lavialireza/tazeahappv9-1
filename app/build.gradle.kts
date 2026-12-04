@@ -79,11 +79,17 @@ val hasReleaseSigning = listOf(
     adminKeyAlias,
     adminKeyPassword
 ).all { !it.isNullOrBlank() }
-// کلید امضای اختیاری و جداگانه برای Viewer (توصیه امنیتی: Admin و Viewer با دو
-// کلید متفاوت امضا شوند تا اگر یکی لو رفت، دیگری مستقل بماند). اگر تنظیم نشود،
-// Viewer همچنان با همان کلید Admin امضا می‌شود (رفتار قبلی، سازگار به عقب).
+// Viewer Release نیز فقط با مجموعه کامل و مستقل اطلاعات امضا معتبر است.
 val viewerStoreFilePath = signingProp("RELEASE_VIEWER_STORE_FILE")
-val hasViewerReleaseSigning = viewerStoreFilePath != null
+val viewerStorePassword = signingProp("RELEASE_VIEWER_STORE_PASSWORD")
+val viewerKeyAlias = signingProp("RELEASE_VIEWER_KEY_ALIAS")
+val viewerKeyPassword = signingProp("RELEASE_VIEWER_KEY_PASSWORD")
+val hasViewerReleaseSigning = listOf(
+    viewerStoreFilePath,
+    viewerStorePassword,
+    viewerKeyAlias,
+    viewerKeyPassword
+).all { !it.isNullOrBlank() }
 
 // کلید عمومی/خصوصی RSA برای امضای Policy دسترسی Viewer (جایگزین HMAC قدیمی).
 // کلید عمومی در هر دو Flavor امن است (فقط برای «تأیید» به کار می‌رود)؛ کلید
@@ -383,8 +389,24 @@ tasks.configureEach {
     if (name.contains("ViewerRelease", ignoreCase = true) &&
         (name.startsWith("assemble") || name.startsWith("bundle"))) {
         doFirst {
-            if (!hasViewerReleaseSigning) {
-                throw GradleException("Viewer Release requires RELEASE_VIEWER_STORE_FILE and its independent signing credentials.")
+            val requiredViewerSigning = mapOf(
+                "RELEASE_VIEWER_STORE_FILE" to signingProp("RELEASE_VIEWER_STORE_FILE"),
+                "RELEASE_VIEWER_STORE_PASSWORD" to signingProp("RELEASE_VIEWER_STORE_PASSWORD"),
+                "RELEASE_VIEWER_KEY_ALIAS" to signingProp("RELEASE_VIEWER_KEY_ALIAS"),
+                "RELEASE_VIEWER_KEY_PASSWORD" to signingProp("RELEASE_VIEWER_KEY_PASSWORD")
+            )
+            val missing = requiredViewerSigning.filterValues { it.isNullOrBlank() }.keys
+            if (missing.isNotEmpty()) {
+                throw GradleException(
+                    "Viewer Release requires its independent signing credentials. Missing: ${missing.joinToString()}"
+                )
+            }
+
+            val viewerKeystore = file(requiredViewerSigning.getValue("RELEASE_VIEWER_STORE_FILE")!!)
+            if (!viewerKeystore.isFile) {
+                throw GradleException(
+                    "Viewer Release keystore does not exist or is not a file: ${viewerKeystore.absolutePath}"
+                )
             }
         }
     }
