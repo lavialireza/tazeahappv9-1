@@ -38,34 +38,96 @@ jobs:
       - name: Run Admin and Viewer QA unit tests
         run: gradle :app:testAdminQaUnitTest :app:testViewerQaUnitTest --stacktrace --warning-mode all
 
-      # Release signing guards must fail closed when no signing credentials are supplied.
-      # This PR workflow intentionally has no access to repository secrets.
-      - name: Verify Admin and Viewer Release signing guards reject missing credentials
+      # Prove that every individual missing credential blocks official Release builds.
+      # Dummy values are used only in this isolated, secret-free validation job.
+      - name: Verify Admin and Viewer Release signing guards reject incomplete credentials
         shell: bash
         run: |
           set -euo pipefail
 
-          if gradle :app:assembleAdminRelease --stacktrace > admin-release-guard.log 2>&1; then
-            echo "ERROR: Admin Release unexpectedly succeeded without signing credentials."
-            cat admin-release-guard.log
-            exit 1
-          fi
-          grep -F "Admin Release requires its independent signing credentials" admin-release-guard.log
+          verify_missing_credential() {
+            local flavor="$1"
+            local missing_key="$2"
+            local task
+            local log_file
+            local -a keys
+            local -a signing_env=()
 
-          if gradle :app:assembleViewerRelease --stacktrace > viewer-release-guard.log 2>&1; then
-            echo "ERROR: Viewer Release unexpectedly succeeded without signing credentials."
-            cat viewer-release-guard.log
+            if [[ "$flavor" == "Admin" ]]; then
+              task=":app:assembleAdminRelease"
+              log_file="admin-release-missing-${missing_key}.log"
+              keys=(RELEASE_STORE_FILE RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD)
+            else
+              task=":app:assembleViewerRelease"
+              log_file="viewer-release-missing-${missing_key}.log"
+              keys=(RELEASE_VIEWER_STORE_FILE RELEASE_VIEWER_STORE_PASSWORD RELEASE_VIEWER_KEY_ALIAS RELEASE_VIEWER_KEY_PASSWORD)
+            fi
+
+            for key in "${keys[@]}"; do
+              if [[ "$key" != "$missing_key" ]]; then
+                signing_env+=("$key=dummy-validation-value")
+              fi
+            done
+
+            if env "${signing_env[@]}" gradle "$task" --stacktrace > "$log_file" 2>&1; then
+              echo "ERROR: $flavor Release unexpectedly succeeded with $missing_key missing."
+              cat "$log_file"
+              exit 1
+            fi
+
+            if ! grep -F "Missing: $missing_key" "$log_file"; then
+              echo "ERROR: $flavor Release failed for an unexpected reason when $missing_key was missing."
+              cat "$log_file"
+              exit 1
+            fi
+          }
+
+          for key in RELEASE_STORE_FILE RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+            verify_missing_credential "Admin" "$key"
+          done
+
+          for key in RELEASE_VIEWER_STORE_FILE RELEASE_VIEWER_STORE_PASSWORD RELEASE_VIEWER_KEY_ALIAS RELEASE_VIEWER_KEY_PASSWORD; do
+            verify_missing_credential "Viewer" "$key"
+          done
+
+      # Complete dummy credentials with a nonexistent keystore must also fail closed.
+      - name: Verify Admin and Viewer Release signing guards reject missing keystore files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if env \
+            RELEASE_STORE_FILE="$RUNNER_TEMP/does-not-exist-admin.jks" \
+            RELEASE_STORE_PASSWORD=dummy-validation-value \
+            RELEASE_KEY_ALIAS=dummy-validation-value \
+            RELEASE_KEY_PASSWORD=dummy-validation-value \
+            gradle :app:assembleAdminRelease --stacktrace > admin-release-missing-keystore.log 2>&1; then
+            echo "ERROR: Admin Release unexpectedly succeeded with a nonexistent keystore."
+            cat admin-release-missing-keystore.log
             exit 1
           fi
-          grep -F "Viewer Release requires its independent signing credentials" viewer-release-guard.log
+          grep -F "Admin Release keystore does not exist or is not a file" admin-release-missing-keystore.log
+
+          if env \
+            RELEASE_VIEWER_STORE_FILE="$RUNNER_TEMP/does-not-exist-viewer.jks" \
+            RELEASE_VIEWER_STORE_PASSWORD=dummy-validation-value \
+            RELEASE_VIEWER_KEY_ALIAS=dummy-validation-value \
+            RELEASE_VIEWER_KEY_PASSWORD=dummy-validation-value \
+            gradle :app:assembleViewerRelease --stacktrace > viewer-release-missing-keystore.log 2>&1; then
+            echo "ERROR: Viewer Release unexpectedly succeeded with a nonexistent keystore."
+            cat viewer-release-missing-keystore.log
+            exit 1
+          fi
+          grep -F "Viewer Release keystore does not exist or is not a file" viewer-release-missing-keystore.log
 
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: pr-test-reports-${{ github.event.pull_request.number }}
+          name: pr-test-reports-${{ github.event.pull_request.number || github.run_number }}
           path: |
             **/build/reports/**
             **/build/outputs/logs/**
+            *-release-*.log
           if-no-files-found: ignore
           retention-days: 7
