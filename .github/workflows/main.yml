@@ -52,8 +52,6 @@ jobs:
           fi
 
           echo "SUCCESS: Both policy keys are available."
-          echo "Private key length: ${#ADMIN_POLICY_PRIVATE_KEY}"
-          echo "Public key length: ${#POLICY_PUBLIC_KEY}"
 
       - name: Build isolated Admin QA APK
         shell: bash
