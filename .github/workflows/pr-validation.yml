@@ -38,6 +38,38 @@ jobs:
       - name: Run Admin and Viewer QA unit tests
         run: gradle :app:testAdminQaUnitTest :app:testViewerQaUnitTest --stacktrace --warning-mode all
 
+      # Keep the five-entry test glossary package in QA APKs only, never in Release assets.
+      - name: Verify test glossary package is QA-only
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          TEST_PACKAGE="glossary-stage5-test-approved.json"
+          gradle \
+            :app:mergeAdminQaAssets \
+            :app:mergeViewerQaAssets \
+            :app:mergeAdminReleaseAssets \
+            :app:mergeViewerReleaseAssets \
+            --stacktrace --warning-mode all
+
+          mapfile -t PACKAGE_ASSETS < <(find app/build/intermediates -type f -name "$TEST_PACKAGE" -print)
+          printf '%s\\n' "${PACKAGE_ASSETS[@]}"
+
+          ADMIN_QA_COUNT="$(printf '%s\\n' "${PACKAGE_ASSETS[@]}" | grep -c '/adminQa/' || true)"
+          VIEWER_QA_COUNT="$(printf '%s\\n' "${PACKAGE_ASSETS[@]}" | grep -c '/viewerQa/' || true)"
+          RELEASE_COUNT="$(printf '%s\\n' "${PACKAGE_ASSETS[@]}" | grep -E -c '/(admin|viewer)Release/' || true)"
+
+          if [ "$ADMIN_QA_COUNT" -lt 1 ] || [ "$VIEWER_QA_COUNT" -lt 1 ]; then
+            echo "ERROR: Test glossary package must be present in both Admin QA and Viewer QA assets."
+            exit 1
+          fi
+          if [ "$RELEASE_COUNT" -ne 0 ]; then
+            echo "ERROR: Test glossary package leaked into a Release asset set."
+            exit 1
+          fi
+
+          echo "SUCCESS: Test glossary package is present in both QA variants and absent from both Release variants."
+
       # Prove that every individual missing credential blocks official Release builds.
       # Dummy values are used only in this isolated, secret-free validation job.
       - name: Verify Admin and Viewer Release signing guards reject incomplete credentials
