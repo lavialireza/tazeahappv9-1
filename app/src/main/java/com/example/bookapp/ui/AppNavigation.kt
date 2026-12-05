@@ -1520,12 +1520,16 @@ fun AppNavigation(
                         }
                     },
                     onEditFootnote = { id, fn, term, explanation -> if (featureEnabled("footnotes.edit")) scope.launch {
-                        ViewerContentWriteGuard.check()
-                        db.footnoteDao().update(fn.copy(sectionId = id, term = term.trim(), explanation = explanation.trim()))
+                        runCatching {
+                            ViewerContentWriteGuard.check()
+                            db.footnoteDao().update(fn.copy(sectionId = id, term = term.trim(), explanation = explanation.trim()))
+                        }.onFailure { android.util.Log.w("Footnotes", "ویرایش پاورقی انجام نشد", it) }
                     } },
                     onDeleteFootnote = { _, fn -> if (featureEnabled("footnotes.delete")) scope.launch {
-                        ViewerContentWriteGuard.check()
-                        db.footnoteDao().delete(fn.id)
+                        runCatching {
+                            ViewerContentWriteGuard.check()
+                            db.footnoteDao().delete(fn.id)
+                        }.onFailure { android.util.Log.w("Footnotes", "حذف پاورقی انجام نشد", it) }
                     } },
                     canViewFootnotes = featureEnabled("footnotes.view"),
                     canAddFootnote = featureEnabled("footnotes.add"),
