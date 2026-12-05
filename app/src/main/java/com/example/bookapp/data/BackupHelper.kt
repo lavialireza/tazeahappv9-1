@@ -35,10 +35,13 @@ private suspend fun buildBackupJsonInTransaction(context: Context, db: AppDataba
                     addAll(
                         listOf(
                             "notes", "bookmarks", "recent", "readSections",
-                            "activeDays", "tags", "footnotes", "myRoles"
+                            "activeDays", "tags", "myRoles"
                         )
                     )
-                    if (!BuildConfig.PUBLIC_VIEWER) add("dialogues")
+                    if (!BuildConfig.PUBLIC_VIEWER) {
+                        add("footnotes")
+                        add("dialogues")
+                    }
                 }
             )
         )
@@ -94,7 +97,7 @@ private suspend fun buildBackupJsonInTransaction(context: Context, db: AppDataba
     })
 
     root.put("footnotes", JSONArray().apply {
-        sectionsById.values.forEach { section ->
+        if (!BuildConfig.PUBLIC_VIEWER) sectionsById.values.forEach { section ->
             db.footnoteDao().getBySection(section.id).forEach { fn ->
                 put(JSONObject().apply {
                     put("uid", fn.uid)
