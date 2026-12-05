@@ -132,7 +132,12 @@ class DataLayerTest {
         val result = restoreBackupFromUri(context, freshDb, uri)
         assertTrue(result.isSuccess)
         assertEquals(1, freshDb.noteDao().getAll().count { it.uid == "note-test" })
-        assertTrue(freshDb.footnoteDao().getBySection(freshSectionId).any { it.uid == "footnote-test" })
+        if (BuildConfig.PUBLIC_VIEWER) {
+            // Footnotes are shared/published content and must never be imported by Viewer.
+            assertTrue(freshDb.footnoteDao().getBySection(freshSectionId).none { it.uid == "footnote-test" })
+        } else {
+            assertTrue(freshDb.footnoteDao().getBySection(freshSectionId).any { it.uid == "footnote-test" })
+        }
         if (BuildConfig.PUBLIC_VIEWER) {
             // Viewer keeps personal dialogue data local to the device; it is not portable.
             assertTrue(freshDb.dialogueDao().getByTazieh(freshTaziehId).none { it.uid == "dialogue-test" })
