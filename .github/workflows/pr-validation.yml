@@ -53,11 +53,11 @@ jobs:
             --stacktrace --warning-mode all
 
           mapfile -t PACKAGE_ASSETS < <(find app/build/intermediates -type f -name "$TEST_PACKAGE" -print)
-          printf '%s\\n' "${PACKAGE_ASSETS[@]}"
+          printf '%s\n' "${PACKAGE_ASSETS[@]}"
 
-          ADMIN_QA_COUNT="$(printf '%s\\n' "${PACKAGE_ASSETS[@]}" | grep -c '/adminQa/' || true)"
-          VIEWER_QA_COUNT="$(printf '%s\\n' "${PACKAGE_ASSETS[@]}" | grep -c '/viewerQa/' || true)"
-          RELEASE_COUNT="$(printf '%s\\n' "${PACKAGE_ASSETS[@]}" | grep -E -c '/(admin|viewer)Release/' || true)"
+          ADMIN_QA_COUNT="$(printf '%s\n' "${PACKAGE_ASSETS[@]}" | grep -c '/adminQa/' || true)"
+          VIEWER_QA_COUNT="$(printf '%s\n' "${PACKAGE_ASSETS[@]}" | grep -c '/viewerQa/' || true)"
+          RELEASE_COUNT="$(printf '%s\n' "${PACKAGE_ASSETS[@]}" | grep -E -c '/(admin|viewer)Release/' || true)"
 
           if [ "$ADMIN_QA_COUNT" -lt 1 ] || [ "$VIEWER_QA_COUNT" -lt 1 ]; then
             echo "ERROR: Test glossary package must be present in both Admin QA and Viewer QA assets."
