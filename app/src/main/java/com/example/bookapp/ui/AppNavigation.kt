@@ -1503,7 +1503,7 @@ fun AppNavigation(
                         }
                     },
                     onAddFootnote = { id, term, explanation ->
-                        if (!featureEnabled("footnotes.add")) {
+                        if (!(!publicViewer && featureEnabled("footnotes.add"))) {
                             Result.failure(IllegalStateException("قابلیت پاورقی در سیاست دسترسی فعلی فعال نیست."))
                         } else runCatching {
                             ViewerContentWriteGuard.check()
@@ -1519,22 +1519,22 @@ fun AppNavigation(
                             require(db.footnoteDao().getByUid(uid) != null) { "پاورقی در پایگاه داده تأیید نشد" }
                         }
                     },
-                    onEditFootnote = { id, fn, term, explanation -> if (featureEnabled("footnotes.edit")) scope.launch {
+                    onEditFootnote = { id, fn, term, explanation -> if ((!publicViewer && featureEnabled("footnotes.edit"))) scope.launch {
                         runCatching {
                             ViewerContentWriteGuard.check()
                             db.footnoteDao().update(fn.copy(sectionId = id, term = term.trim(), explanation = explanation.trim()))
                         }.onFailure { android.util.Log.w("Footnotes", "ویرایش پاورقی انجام نشد", it) }
                     } },
-                    onDeleteFootnote = { _, fn -> if (featureEnabled("footnotes.delete")) scope.launch {
+                    onDeleteFootnote = { _, fn -> if ((!publicViewer && featureEnabled("footnotes.delete"))) scope.launch {
                         runCatching {
                             ViewerContentWriteGuard.check()
                             db.footnoteDao().delete(fn.id)
                         }.onFailure { android.util.Log.w("Footnotes", "حذف پاورقی انجام نشد", it) }
                     } },
                     canViewFootnotes = featureEnabled("footnotes.view"),
-                    canAddFootnote = featureEnabled("footnotes.add"),
-                    canEditFootnote = featureEnabled("footnotes.edit"),
-                    canDeleteFootnote = featureEnabled("footnotes.delete"),
+                    canAddFootnote = (!publicViewer && featureEnabled("footnotes.add")),
+                    canEditFootnote = (!publicViewer && featureEnabled("footnotes.edit")),
+                    canDeleteFootnote = (!publicViewer && featureEnabled("footnotes.delete")),
                     canBookmark = featureEnabled("bookmarks.add"),
                     canBookmarkDelete = featureEnabled("bookmarks.delete"),
                     canAudio = featureEnabled("audio.play"),
@@ -1622,12 +1622,12 @@ fun AppNavigation(
                 footnotes = if (featureEnabled("footnotes")) footnotes else emptyList(),
                 glossaryOccurrences = if (featureEnabled("dictionary.view")) glossaryOccurrences else emptyList(),
                 canViewFootnotes = featureEnabled("footnotes.view"),
-                canAddFootnote = featureEnabled("footnotes.add"),
-                canEditFootnote = featureEnabled("footnotes.edit"),
-                canDeleteFootnote = featureEnabled("footnotes.delete"),
+                canAddFootnote = (!publicViewer && featureEnabled("footnotes.add")),
+                canEditFootnote = (!publicViewer && featureEnabled("footnotes.edit")),
+                canDeleteFootnote = (!publicViewer && featureEnabled("footnotes.delete")),
                 saveError = footnoteError,
                 onAddFootnote = { term, explanation ->
-                    if (!featureEnabled("footnotes.add")) {
+                    if (!(!publicViewer && featureEnabled("footnotes.add"))) {
                         Result.failure(IllegalStateException("قابلیت پاورقی در سیاست دسترسی فعلی فعال نیست."))
                     } else {
                         runCatching {
@@ -1665,7 +1665,7 @@ fun AppNavigation(
                         }
                     }
                 },
-                onEditFootnote = { fn, term, explanation -> if (featureEnabled("footnotes.edit")) scope.launch {
+                onEditFootnote = { fn, term, explanation -> if ((!publicViewer && featureEnabled("footnotes.edit"))) scope.launch {
                     footnoteError = null
                     runCatching {
                         ViewerContentWriteGuard.check()
@@ -1680,7 +1680,7 @@ fun AppNavigation(
                         reloadFootnotes()
                     }.onFailure { footnoteError = "ویرایش پاورقی انجام نشد: ${it.message ?: "خطای نامشخص"}" }
                 } },
-                onDeleteFootnote = { fn -> if (featureEnabled("footnotes.delete")) scope.launch {
+                onDeleteFootnote = { fn -> if ((!publicViewer && featureEnabled("footnotes.delete"))) scope.launch {
                     footnoteError = null
                     runCatching {
                         ViewerContentWriteGuard.check()
