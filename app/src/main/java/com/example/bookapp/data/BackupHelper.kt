@@ -254,7 +254,12 @@ suspend fun restoreBackupFromUri(context: Context, db: AppDatabase, uri: Uri, pa
             restoreReadSections(context, db, root.optJSONArray("readSections") ?: JSONArray(), version)
             restoreActiveDays(context, db, root.optJSONArray("activeDays") ?: JSONArray())
             restoreTags(context, db, root.optJSONArray("tags") ?: JSONArray(), version)
-            restoreFootnotes(db, root.optJSONArray("footnotes") ?: JSONArray(), version)
+            // Footnotes are part of the published content, not personal Viewer data.
+            // A Viewer backup may still restore notes/bookmarks/history, but never overwrite
+            // the bundled or synchronized canonical footnote content.
+            if (!BuildConfig.PUBLIC_VIEWER) {
+                restoreFootnotes(db, root.optJSONArray("footnotes") ?: JSONArray(), version)
+            }
             restoreMyRoles(context, db, root.optJSONArray("myRoles") ?: JSONArray(), version)
             // Viewer گفتگوهای شخصی را از پشتیبان قابل انتقال وارد نمی‌کند؛
             // این داده‌ها فقط متعلق به نصب سازنده هستند.
