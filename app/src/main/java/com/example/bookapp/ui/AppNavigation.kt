@@ -3,6 +3,7 @@ package com.example.bookapp.ui
 import android.content.Intent
 import com.example.bookapp.BuildConfig
 import com.example.bookapp.data.ViewerPermissionEngine
+import com.example.bookapp.data.ViewerContentWriteGuard
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -1301,6 +1302,7 @@ fun AppNavigation(
                     scope.launch {
                         galleryError = null
                         runCatching {
+                            ViewerContentWriteGuard.check()
                             check(db.taziehDao().getById(taziehId) != null) { "تعزیه انتخاب‌شده پیدا نشد." }
                             val path = com.example.bookapp.data.copyImageToAppStorage(context, uri)
                                 ?: error("تصویر از گالری گوشی خوانده نشد یا در حافظه برنامه ذخیره نشد.")
@@ -1316,22 +1318,32 @@ fun AppNavigation(
                     }
                 },
                 onDeleteImage = { image ->
-                    if (featureEnabled("gallery.delete")) scope.launch {
-                        db.taziehImageDao().delete(image.id)
-                        com.example.bookapp.data.deleteImageFromAppStorage(image.filePath)
-                        reloadImages()
+                    if ((!publicViewer && featureEnabled("gallery.delete"))) scope.launch {
+                        runCatching {
+                            ViewerContentWriteGuard.check()
+                            db.taziehImageDao().delete(image.id)
+                            com.example.bookapp.data.deleteImageFromAppStorage(image.filePath)
+                            reloadImages()
+                        }.onFailure { e ->
+                            galleryError = e.message ?: "حذف تصویر ناموفق بود."
+                        }
                     }
                 },
                 onUpdateCaption = { image, caption ->
-                    if (featureEnabled("gallery.edit")) scope.launch {
-                        db.taziehImageDao().updateCaption(image.id, caption)
-                        reloadImages()
+                    if ((!publicViewer && featureEnabled("gallery.edit"))) scope.launch {
+                        runCatching {
+                            ViewerContentWriteGuard.check()
+                            db.taziehImageDao().updateCaption(image.id, caption)
+                            reloadImages()
+                        }.onFailure { e ->
+                            galleryError = e.message ?: "ویرایش توضیح تصویر ناموفق بود."
+                        }
                     }
                 },
                 readOnly = publicViewer,
-                canAddImage = featureEnabled("gallery.add"),
-                canDeleteImage = featureEnabled("gallery.delete"),
-                canEditCaption = featureEnabled("gallery.edit"),
+                canAddImage = (!publicViewer && featureEnabled("gallery.add")),
+                canDeleteImage = (!publicViewer && featureEnabled("gallery.delete")),
+                canEditCaption = (!publicViewer && featureEnabled("gallery.edit")),
                 canLargePreview = featureEnabled("gallery.largePreview"),
                 errorMessage = galleryError,
                 onBack = { navController.popBackStack() }
@@ -1491,9 +1503,10 @@ fun AppNavigation(
                         }
                     },
                     onAddFootnote = { id, term, explanation ->
-                        if (!featureEnabled("footnotes.add")) {
+                        if (!(!publicViewer && featureEnabled("footnotes.add"))) {
                             Result.failure(IllegalStateException("قابلیت پاورقی در سیاست دسترسی فعلی فعال نیست."))
                         } else runCatching {
+                            ViewerContentWriteGuard.check()
                             val cleanTerm = term.trim()
                             val cleanExplanation = explanation.trim()
                             require(cleanTerm.isNotEmpty()) { "واژه یا عبارت خالی است" }
@@ -1506,14 +1519,22 @@ fun AppNavigation(
                             require(db.footnoteDao().getByUid(uid) != null) { "پاورقی در پایگاه داده تأیید نشد" }
                         }
                     },
-                    onEditFootnote = { id, fn, term, explanation -> if (featureEnabled("footnotes.edit")) scope.launch {
-                        db.footnoteDao().update(fn.copy(sectionId = id, term = term.trim(), explanation = explanation.trim()))
+                    onEditFootnote = { id, fn, term, explanation -> if ((!publicViewer && featureEnabled("footnotes.edit"))) scope.launch {
+                        runCatching {
+                            ViewerContentWriteGuard.check()
+                            db.footnoteDao().update(fn.copy(sectionId = id, term = term.trim(), explanation = explanation.trim()))
+                        }.onFailure { android.util.Log.w("Footnotes", "ویرایش پاورقی انجام نشد", it) }
                     } },
-                    onDeleteFootnote = { _, fn -> if (featureEnabled("footnotes.delete")) scope.launch { db.footnoteDao().delete(fn.id) } },
+                    onDeleteFootnote = { _, fn -> if ((!publicViewer && featureEnabled("footnotes.delete"))) scope.launch {
+                        runCatching {
+                            ViewerContentWriteGuard.check()
+                            db.footnoteDao().delete(fn.id)
+                        }.onFailure { android.util.Log.w("Footnotes", "حذف پاورقی انجام نشد", it) }
+                    } },
                     canViewFootnotes = featureEnabled("footnotes.view"),
-                    canAddFootnote = featureEnabled("footnotes.add"),
-                    canEditFootnote = featureEnabled("footnotes.edit"),
-                    canDeleteFootnote = featureEnabled("footnotes.delete"),
+                    canAddFootnote = (!publicViewer && featureEnabled("footnotes.add")),
+                    canEditFootnote = (!publicViewer && featureEnabled("footnotes.edit")),
+                    canDeleteFootnote = (!publicViewer && featureEnabled("footnotes.delete")),
                     canBookmark = featureEnabled("bookmarks.add"),
                     canBookmarkDelete = featureEnabled("bookmarks.delete"),
                     canAudio = featureEnabled("audio.play"),
@@ -1601,15 +1622,16 @@ fun AppNavigation(
                 footnotes = if (featureEnabled("footnotes")) footnotes else emptyList(),
                 glossaryOccurrences = if (featureEnabled("dictionary.view")) glossaryOccurrences else emptyList(),
                 canViewFootnotes = featureEnabled("footnotes.view"),
-                canAddFootnote = featureEnabled("footnotes.add"),
-                canEditFootnote = featureEnabled("footnotes.edit"),
-                canDeleteFootnote = featureEnabled("footnotes.delete"),
+                canAddFootnote = (!publicViewer && featureEnabled("footnotes.add")),
+                canEditFootnote = (!publicViewer && featureEnabled("footnotes.edit")),
+                canDeleteFootnote = (!publicViewer && featureEnabled("footnotes.delete")),
                 saveError = footnoteError,
                 onAddFootnote = { term, explanation ->
-                    if (!featureEnabled("footnotes.add")) {
+                    if (!(!publicViewer && featureEnabled("footnotes.add"))) {
                         Result.failure(IllegalStateException("قابلیت پاورقی در سیاست دسترسی فعلی فعال نیست."))
                     } else {
                         runCatching {
+                            ViewerContentWriteGuard.check()
                             val section = db.sectionDao().getById(sectionId)
                             val cleanTerm = term.trim()
                             val cleanExplanation = explanation.trim()
@@ -1643,9 +1665,10 @@ fun AppNavigation(
                         }
                     }
                 },
-                onEditFootnote = { fn, term, explanation -> if (featureEnabled("footnotes.edit")) scope.launch {
+                onEditFootnote = { fn, term, explanation -> if ((!publicViewer && featureEnabled("footnotes.edit"))) scope.launch {
                     footnoteError = null
                     runCatching {
+                        ViewerContentWriteGuard.check()
                         val cleanTerm = term.trim()
                         val cleanExplanation = explanation.trim()
                         require(cleanTerm.isNotEmpty()) { "واژه یا عبارت خالی است" }
@@ -1657,9 +1680,10 @@ fun AppNavigation(
                         reloadFootnotes()
                     }.onFailure { footnoteError = "ویرایش پاورقی انجام نشد: ${it.message ?: "خطای نامشخص"}" }
                 } },
-                onDeleteFootnote = { fn -> if (featureEnabled("footnotes.delete")) scope.launch {
+                onDeleteFootnote = { fn -> if ((!publicViewer && featureEnabled("footnotes.delete"))) scope.launch {
                     footnoteError = null
                     runCatching {
+                        ViewerContentWriteGuard.check()
                         db.footnoteDao().delete(fn.id)
                         reloadFootnotes()
                     }.onFailure { footnoteError = "حذف پاورقی انجام نشد: ${it.message ?: "خطای نامشخص"}" }
