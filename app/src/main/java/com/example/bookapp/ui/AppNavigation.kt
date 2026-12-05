@@ -1318,7 +1318,7 @@ fun AppNavigation(
                     }
                 },
                 onDeleteImage = { image ->
-                    if (featureEnabled("gallery.delete")) scope.launch {
+                    if ((!publicViewer && featureEnabled("gallery.delete"))) scope.launch {
                         runCatching {
                             ViewerContentWriteGuard.check()
                             db.taziehImageDao().delete(image.id)
@@ -1330,7 +1330,7 @@ fun AppNavigation(
                     }
                 },
                 onUpdateCaption = { image, caption ->
-                    if (featureEnabled("gallery.edit")) scope.launch {
+                    if ((!publicViewer && featureEnabled("gallery.edit"))) scope.launch {
                         runCatching {
                             ViewerContentWriteGuard.check()
                             db.taziehImageDao().updateCaption(image.id, caption)
@@ -1341,9 +1341,9 @@ fun AppNavigation(
                     }
                 },
                 readOnly = publicViewer,
-                canAddImage = featureEnabled("gallery.add"),
-                canDeleteImage = featureEnabled("gallery.delete"),
-                canEditCaption = featureEnabled("gallery.edit"),
+                canAddImage = (!publicViewer && featureEnabled("gallery.add")),
+                canDeleteImage = (!publicViewer && featureEnabled("gallery.delete")),
+                canEditCaption = (!publicViewer && featureEnabled("gallery.edit")),
                 canLargePreview = featureEnabled("gallery.largePreview"),
                 errorMessage = galleryError,
                 onBack = { navController.popBackStack() }
