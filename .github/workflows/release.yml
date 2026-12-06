@@ -26,7 +26,6 @@ permissions:
 
 # Configure Required reviewers on the GitHub Environment "production" before enabling production publication.
 
-
 # Only one production publication may modify the update repository at a time.
 concurrency:
   group: tazieh-production-release
@@ -161,6 +160,27 @@ jobs:
             exit 1
           }
 
+      - name: Validate Admin Policy signing key pair
+        shell: bash
+        env:
+          ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
+          POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "${ADMIN_POLICY_PRIVATE_KEY:-}" || { echo "ERROR: ADMIN_POLICY_PRIVATE_KEY secret is required" >&2; exit 1; }
+          test -n "${POLICY_PUBLIC_KEY:-}" || { echo "ERROR: POLICY_PUBLIC_KEY repository variable is required" >&2; exit 1; }
+          mkdir -p ci
+          trap 'rm -f ci/policy-private.der' EXIT
+          printf '%s' "$ADMIN_POLICY_PRIVATE_KEY" | tr -d '\r\n ' | base64 --decode > ci/policy-private.der
+          chmod 600 ci/policy-private.der
+          DER_PUBLIC="$(openssl pkey -inform DER -in ci/policy-private.der -pubout -outform DER 2>/dev/null | base64 -w0)"
+          EXPECTED_PUBLIC="$(printf '%s' "$POLICY_PUBLIC_KEY" | tr -d '\r\n ')"
+          test "$DER_PUBLIC" = "$EXPECTED_PUBLIC" || {
+            echo "ERROR: POLICY_PUBLIC_KEY does not match ADMIN_POLICY_PRIVATE_KEY" >&2
+            exit 1
+          }
+          echo "Admin Policy signing key pair verified."
+
       - name: Build Admin Release APK
         env:
           RELEASE_STORE_FILE: ${{ github.workspace }}/ci/release-signing.jks
@@ -197,7 +217,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          rm -f ci/release-signing.jks ci/release-viewer-signing.jks ci/update-manifest-private.pem
+          rm -f ci/release-signing.jks ci/release-viewer-signing.jks ci/update-manifest-private.pem ci/policy-private.der
           rmdir ci 2>/dev/null || true
 
       - name: Verify Release APKs exist and are actually signed (not debug)
@@ -218,7 +238,7 @@ jobs:
           VIEWER_CERT="$("$APKSIGNER" verify --print-certs "$VIEWER_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
           test -n "$ADMIN_CERT" && test -n "$VIEWER_CERT"
           if [ "$ADMIN_CERT" = "$VIEWER_CERT" ]; then
-            echo "ERROR: Admin and Viewer APKs have the same signing certificate." >&2
+            echo "ERROR: Admin and Viewer have the same signing certificate." >&2
             exit 1
           fi
           echo "Admin and Viewer APK signatures verified; certificates are independent."
