@@ -26,7 +26,6 @@ permissions:
 
 # Configure Required reviewers on the GitHub Environment "production" before enabling production publication.
 
-
 # Only one production publication may modify the update repository at a time.
 concurrency:
   group: tazieh-production-release
@@ -153,13 +152,34 @@ jobs:
           test -n "${UPDATE_MANIFEST_PRIVATE_KEY:-}" || { echo "ERROR: UPDATE_MANIFEST_PRIVATE_KEY secret is required" >&2; exit 1; }
           test -n "${UPDATE_MANIFEST_PUBLIC_KEY:-}" || { echo "ERROR: UPDATE_MANIFEST_PUBLIC_KEY repository variable is required" >&2; exit 1; }
           mkdir -p ci
-          printf '%s\n' "$UPDATE_MANIFEST_PRIVATE_KEY" > ci/update-manifest-private.pem
+          printf '%s\\n' "$UPDATE_MANIFEST_PRIVATE_KEY" > ci/update-manifest-private.pem
           chmod 600 ci/update-manifest-private.pem
           DER_PUBLIC="$(openssl pkey -in ci/update-manifest-private.pem -pubout -outform DER 2>/dev/null | base64 -w0)"
-          test "$DER_PUBLIC" = "$(printf '%s' "$UPDATE_MANIFEST_PUBLIC_KEY" | tr -d '\r\n ')" || {
+          test "$DER_PUBLIC" = "$(printf '%s' "$UPDATE_MANIFEST_PUBLIC_KEY" | tr -d '\\r\\n ')" || {
             echo "ERROR: UPDATE_MANIFEST_PUBLIC_KEY does not match UPDATE_MANIFEST_PRIVATE_KEY" >&2
             exit 1
           }
+
+      - name: Validate Admin Policy signing key pair
+        shell: bash
+        env:
+          ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
+          POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "${ADMIN_POLICY_PRIVATE_KEY:-}" || { echo "ERROR: ADMIN_POLICY_PRIVATE_KEY secret is required" >&2; exit 1; }
+          test -n "${POLICY_PUBLIC_KEY:-}" || { echo "ERROR: POLICY_PUBLIC_KEY repository variable is required" >&2; exit 1; }
+          mkdir -p ci
+          trap 'rm -f ci/policy-private.der' EXIT
+          printf '%s' "$ADMIN_POLICY_PRIVATE_KEY" | tr -d '\\r\\n ' | base64 --decode > ci/policy-private.der
+          chmod 600 ci/policy-private.der
+          DER_PUBLIC="$(openssl pkey -inform DER -in ci/policy-private.der -pubout -outform DER 2>/dev/null | base64 -w0)"
+          EXPECTED_PUBLIC="$(printf '%s' "$POLICY_PUBLIC_KEY" | tr -d '\\r\\n ')"
+          test "$DER_PUBLIC" = "$EXPECTED_PUBLIC" || {
+            echo "ERROR: POLICY_PUBLIC_KEY does not match ADMIN_POLICY_PRIVATE_KEY" >&2
+            exit 1
+          }
+          echo "Admin Policy signing key pair verified."
 
       - name: Build Admin Release APK
         env:
@@ -197,7 +217,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          rm -f ci/release-signing.jks ci/release-viewer-signing.jks ci/update-manifest-private.pem
+          rm -f ci/release-signing.jks ci/release-viewer-signing.jks ci/update-manifest-private.pem ci/policy-private.der
           rmdir ci 2>/dev/null || true
 
       - name: Verify Release APKs exist and are actually signed (not debug)
@@ -218,7 +238,7 @@ jobs:
           VIEWER_CERT="$("$APKSIGNER" verify --print-certs "$VIEWER_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
           test -n "$ADMIN_CERT" && test -n "$VIEWER_CERT"
           if [ "$ADMIN_CERT" = "$VIEWER_CERT" ]; then
-            echo "ERROR: Admin and Viewer APKs have the same signing certificate." >&2
+            echo "ERROR: Admin and Viewer have the same signing certificate." >&2
             exit 1
           fi
           echo "Admin and Viewer APK signatures verified; certificates are independent."
@@ -248,30 +268,30 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ci out/admin out/user
-          printf '%s\n' "$UPDATE_MANIFEST_PRIVATE_KEY" > ci/update-manifest-private.pem
+          printf '%s\\n' "$UPDATE_MANIFEST_PRIVATE_KEY" > ci/update-manifest-private.pem
           chmod 600 ci/update-manifest-private.pem
 
           process_apk() {
             local apk="$1" outdir="$2" base_url="$3"
             local badging package version_code version_name sha apk_name
             badging="$("$AAPT" dump badging "$apk")"
-            package="$(printf '%s\n' "$badging" | grep -oE "package: name='[^']+'" | sed "s/package: name='//;s/'//")"
-            version_code="$(printf '%s\n' "$badging" | grep -oE "versionCode='[0-9]+'" | head -n1 | sed "s/versionCode='//;s/'//")"
-            version_name="$(printf '%s\n' "$badging" | grep -oE "versionName='[^']*'" | head -n1 | sed "s/versionName='//;s/'//")"
+            package="$(printf '%s\\n' "$badging" | grep -oE "package: name='[^']+'" | sed "s/package: name='//;s/'//")"
+            version_code="$(printf '%s\\n' "$badging" | grep -oE "versionCode='[0-9]+'" | head -n1 | sed "s/versionCode='//;s/'//")"
+            version_name="$(printf '%s\\n' "$badging" | grep -oE "versionName='[^']*'" | head -n1 | sed "s/versionName='//;s/'//")"
             sha="$(sha256sum "$apk" | cut -d' ' -f1)"
             apk_name="$(basename "$apk")"
 
             cp "$apk" "$outdir/$apk_name"
-            python3 "${GITHUB_WORKSPACE}/.github/scripts/generate_update_manifest.py" \
-              --package "$package" \
-              --version-code "$version_code" \
-              --version-name "$version_name" \
-              --apk-url "${base_url%/}/$apk_name" \
-              --sha256 "$sha" \
-              --force-update "${FORCE_UPDATE:-false}" \
-              --min-supported-version "${MIN_SUPPORTED_VERSION:-0}" \
-              --release-notes "${RELEASE_NOTES:-}" \
-              --output "$outdir/update.json" \
+            python3 "${GITHUB_WORKSPACE}/.github/scripts/generate_update_manifest.py" \\
+              --package "$package" \\
+              --version-code "$version_code" \\
+              --version-name "$version_name" \\
+              --apk-url "${base_url%/}/$apk_name" \\
+              --sha256 "$sha" \\
+              --force-update "${FORCE_UPDATE:-false}" \\
+              --min-supported-version "${MIN_SUPPORTED_VERSION:-0}" \\
+              --release-notes "${RELEASE_NOTES:-}" \\
+              --output "$outdir/update.json" \\
               --signing-key "${GITHUB_WORKSPACE}/ci/update-manifest-private.pem"
           }
 
