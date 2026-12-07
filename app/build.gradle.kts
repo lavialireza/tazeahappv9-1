@@ -157,7 +157,7 @@ android {
             }
         }
     }
-    compileSdk = 34
+    compileSdk = 36
 
     // The Viewer keeps its protected content in src/viewer/assets.
     // Explicitly attach that directory to the viewer flavor so encrypted .taz
@@ -222,7 +222,7 @@ android {
         manifestPlaceholders["policyChangedAction"] = "com.example.bookapp.POLICY_CHANGED"
         manifestPlaceholders["appLabelSuffix"] = ""
         minSdk = 23
-        targetSdk = 34
+        targetSdk = 36
         // شماره نسخه/برچسب هر build به‌صورت خودکار از تاریخچه Git ساخته می‌شود
         // (تعداد کامیت‌ها = versionCode، و نام نسخه شامل هش کوتاه کامیت است)
         // تا هر build یک برچسب منحصربه‌فرد داشته باشد و قابل ردیابی باشد.
