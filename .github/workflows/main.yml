@@ -3,6 +3,8 @@ name: Build Test APKs (Admin + Viewer)
 on:
   push:
     branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
   workflow_dispatch:
 
 # Test APKs are signed with the CI debug key, have distinct .test application IDs,
@@ -28,10 +30,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle 8.6
+      - name: Setup Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.6'
+          gradle-version: '8.11.1'
+
+      - name: Install Android 16 SDK platform and build tools
+        shell: bash
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
 
       - name: Check Policy signing configuration
         shell: bash
