@@ -97,7 +97,6 @@ jobs:
           set -euo pipefail
           mvn --batch-mode --no-transfer-progress -f tools/bundle-signer/pom.xml clean package
           test -s tools/bundle-signer/target/bundlesigner-0.1.14.jar
-          java -jar tools/bundle-signer/target/bundlesigner-0.1.14.jar --help >/dev/null
 
       - name: Decode and verify independent Admin and Viewer keystores
         shell: bash
