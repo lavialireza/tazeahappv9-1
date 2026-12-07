@@ -211,6 +211,7 @@ android {
         // The test build type overrides these with an isolated namespace so test APKs
         // can coexist with official installs without permission/action collisions.
         buildConfigField("Boolean", "IS_TEST_BUILD", "false")
+        buildConfigField("Boolean", "ENABLE_EXTERNAL_UPDATER", "true")
         buildConfigField("String", "POLICY_APPLIED_ACTION", "\"com.example.bookapp.POLICY_APPLIED\"")
         buildConfigField("String", "POLICY_CHANGED_ACTION", "\"com.example.bookapp.POLICY_CHANGED\"")
         buildConfigField("String", "POLICY_APPLIED_PERMISSION", "\"com.example.bookapp.permission.POLICY_APPLIED\"")
@@ -249,6 +250,14 @@ android {
             // جداگانه‌ی Viewer را بی‌اثر می‌کرد. ساخت Admin Release بدون کلید
             // مستقل و کامل در مرحله‌ی اعتبارسنجی task متوقف خواهد شد.
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // Google Play distribution: Play owns delivery and updates; the in-app APK updater is disabled.
+        create("playRelease") {
+            initWith(getByName("release"))
+            buildConfigField("Boolean", "ENABLE_EXTERNAL_UPDATER", "false")
+            buildConfigField("String", "UPDATE_SERVER_URLS", "\"\"")
+            buildConfigField("String", "TEST_UPDATE_SERVER_URLS", "\"\"")
+            manifestPlaceholders["appLabelSuffix"] = ""
         }
         // Independently installable QA builds: app IDs are suffixed with .test,
         // app data and inter-app policy broadcasts are isolated, and no production
@@ -358,8 +367,8 @@ dependencies {
 
 // Official Admin releases must never be produced without their own complete signing credentials.
 tasks.configureEach {
-    if (name.contains("AdminRelease", ignoreCase = true) &&
-        (name.startsWith("assemble") || name.startsWith("bundle") || name == "validateSigningAdminRelease")) {
+    if (name.contains("Admin", ignoreCase = true) && name.contains("Release", ignoreCase = true) &&
+        (name.startsWith("assemble") || name.startsWith("bundle") || name.startsWith("validateSigning"))) {
         doFirst {
             val requiredAdminSigning = mapOf(
                 "RELEASE_STORE_FILE" to signingProp("RELEASE_STORE_FILE"),
@@ -386,8 +395,8 @@ tasks.configureEach {
 
 // Official Viewer releases must never silently fall back to the Admin signing key.
 tasks.configureEach {
-    if (name.contains("ViewerRelease", ignoreCase = true) &&
-        (name.startsWith("assemble") || name.startsWith("bundle") || name == "validateSigningViewerRelease")) {
+    if (name.contains("Viewer", ignoreCase = true) && name.contains("Release", ignoreCase = true) &&
+        (name.startsWith("assemble") || name.startsWith("bundle") || name.startsWith("validateSigning"))) {
         doFirst {
             val requiredViewerSigning = mapOf(
                 "RELEASE_VIEWER_STORE_FILE" to signingProp("RELEASE_VIEWER_STORE_FILE"),
