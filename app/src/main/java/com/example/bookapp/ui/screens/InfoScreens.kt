@@ -361,11 +361,12 @@ fun SettingsScreen(
                 syncResult?.let { Text(it, modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
 
-            Spacer(Modifier.height(32.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(16.dp))
+            if (BuildConfig.ENABLE_EXTERNAL_UPDATER) {
+                Spacer(Modifier.height(32.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(16.dp))
 
-            Text("بروزرسانی برنامه", style = MaterialTheme.typography.bodyLarge)
+                Text("بروزرسانی برنامه", style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.height(4.dp))
             Text(
                 "استفاده عادی برنامه بدون اینترنت است. با این دکمه فقط در صورت اتصال اینترنت، نسخه جدید بررسی می‌شود.",
@@ -440,11 +441,12 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(8.dp))
             Text("تاریخچه بروزرسانی", style = MaterialTheme.typography.titleSmall)
-            UpdateHistoryStore.get(context).take(8).forEach { h ->
-                Text("${java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(h.at))} — ${h.fromVersion} → ${h.toVersion} — ${if (h.success) "موفق" else "ناموفق"}", style = MaterialTheme.typography.bodySmall)
+                UpdateHistoryStore.get(context).take(8).forEach { h ->
+                    Text("${java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(h.at))} — ${h.fromVersion} → ${h.toVersion} — ${if (h.success) "موفق" else "ناموفق"}", style = MaterialTheme.typography.bodySmall)
+                }
             }
 
-            if (showUpdateManifestTools) {
+            if (showUpdateManifestTools && BuildConfig.ENABLE_EXTERNAL_UPDATER) {
                 Spacer(Modifier.height(32.dp))
                 HorizontalDivider()
                 Spacer(Modifier.height(16.dp))

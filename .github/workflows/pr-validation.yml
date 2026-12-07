@@ -23,18 +23,76 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Java 17
+      - name: Setup Java 21 for Robolectric API 36 tests
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      - name: Setup Gradle 8.6
+      - name: Setup Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.6'
+          gradle-version: '8.11.1'
+
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install Android 16 SDK platform and build tools
+        shell: bash
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
 
       # No repository secrets or signing keys are exposed to pull-request code.
+      - name: Verify Google Play variants disable external APK updates
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle \
+            :app:generateAdminPlayReleaseBuildConfig \
+            :app:generateViewerPlayReleaseBuildConfig \
+            :app:processAdminPlayReleaseMainManifest \
+            :app:processViewerPlayReleaseMainManifest \
+            --stacktrace --warning-mode all
+
+          for variant in adminPlayRelease viewerPlayRelease; do
+            flavor="${variant%PlayRelease}"
+            echo "Checking generated BuildConfig for ${variant} (flavor: ${flavor})..."
+            CONFIG=""
+            while IFS= read -r candidate; do
+              if [[ "$candidate" == *"/${flavor}/playRelease/"* ]] && grep -qF "ENABLE_EXTERNAL_UPDATER = false" "$candidate"; then
+                CONFIG="$candidate"
+                break
+              fi
+            done < <(find app/build/generated/source/buildConfig -type f -name BuildConfig.java -print)
+            if [[ -z "$CONFIG" ]]; then
+              echo "ERROR: Could not find the generated ${variant} BuildConfig with ENABLE_EXTERNAL_UPDATER=false."
+              find app/build/generated/source/buildConfig -type f -name BuildConfig.java -print
+              exit 1
+            fi
+            echo "Verified: $CONFIG"
+
+            echo "Checking merged manifest for ${variant} (flavor: ${flavor})..."
+            MANIFEST=""
+            while IFS= read -r candidate; do
+              if [[ "$candidate" == *"/merged_manifest/${variant}/"* ]]; then
+                MANIFEST="$candidate"
+                break
+              fi
+            done < <(find app/build/intermediates -type f -path "*/merged_manifest/*" -name AndroidManifest.xml -print)
+            if [[ -z "$MANIFEST" ]]; then
+              echo "ERROR: Could not find the merged manifest for ${variant}."
+              find app/build/intermediates -type f -name AndroidManifest.xml -print
+              exit 1
+            fi
+            echo "Verified merged manifest: $MANIFEST"
+            if grep -F "android.permission.REQUEST_INSTALL_PACKAGES" "$MANIFEST"; then
+              echo "ERROR: APK installation permission remains in ${variant}."
+              exit 1
+            fi
+          done
+          echo "Google Play variants disable the external APK updater and install permission."
+
       - name: Run Admin and Viewer QA unit tests
         run: gradle :app:testAdminQaUnitTest :app:testViewerQaUnitTest --stacktrace --warning-mode all
 

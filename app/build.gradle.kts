@@ -157,7 +157,7 @@ android {
             }
         }
     }
-    compileSdk = 34
+    compileSdk = 36
 
     // The Viewer keeps its protected content in src/viewer/assets.
     // Explicitly attach that directory to the viewer flavor so encrypted .taz
@@ -211,6 +211,7 @@ android {
         // The test build type overrides these with an isolated namespace so test APKs
         // can coexist with official installs without permission/action collisions.
         buildConfigField("Boolean", "IS_TEST_BUILD", "false")
+        buildConfigField("Boolean", "ENABLE_EXTERNAL_UPDATER", "true")
         buildConfigField("String", "POLICY_APPLIED_ACTION", "\"com.example.bookapp.POLICY_APPLIED\"")
         buildConfigField("String", "POLICY_CHANGED_ACTION", "\"com.example.bookapp.POLICY_CHANGED\"")
         buildConfigField("String", "POLICY_APPLIED_PERMISSION", "\"com.example.bookapp.permission.POLICY_APPLIED\"")
@@ -222,7 +223,7 @@ android {
         manifestPlaceholders["policyChangedAction"] = "com.example.bookapp.POLICY_CHANGED"
         manifestPlaceholders["appLabelSuffix"] = ""
         minSdk = 23
-        targetSdk = 34
+        targetSdk = 36
         // شماره نسخه/برچسب هر build به‌صورت خودکار از تاریخچه Git ساخته می‌شود
         // (تعداد کامیت‌ها = versionCode، و نام نسخه شامل هش کوتاه کامیت است)
         // تا هر build یک برچسب منحصربه‌فرد داشته باشد و قابل ردیابی باشد.
@@ -249,6 +250,14 @@ android {
             // جداگانه‌ی Viewer را بی‌اثر می‌کرد. ساخت Admin Release بدون کلید
             // مستقل و کامل در مرحله‌ی اعتبارسنجی task متوقف خواهد شد.
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // Google Play distribution: Play owns delivery and updates; the in-app APK updater is disabled.
+        create("playRelease") {
+            initWith(getByName("release"))
+            buildConfigField("Boolean", "ENABLE_EXTERNAL_UPDATER", "false")
+            buildConfigField("String", "UPDATE_SERVER_URLS", "\"\"")
+            buildConfigField("String", "TEST_UPDATE_SERVER_URLS", "\"\"")
+            manifestPlaceholders["appLabelSuffix"] = ""
         }
         // Independently installable QA builds: app IDs are suffixed with .test,
         // app data and inter-app policy broadcasts are isolated, and no production
@@ -350,7 +359,7 @@ dependencies {
 
     // تست‌های واحد (اجرا روی JVM با Robolectric، بدون نیاز به شبیه‌ساز/گوشی)
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.11.1")
+    testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("androidx.test:core:1.5.0")
     testImplementation("androidx.room:room-testing:2.6.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
@@ -358,8 +367,8 @@ dependencies {
 
 // Official Admin releases must never be produced without their own complete signing credentials.
 tasks.configureEach {
-    if (name.contains("AdminRelease", ignoreCase = true) &&
-        (name.startsWith("assemble") || name.startsWith("bundle") || name == "validateSigningAdminRelease")) {
+    if (name.contains("Admin", ignoreCase = true) && name.contains("Release", ignoreCase = true) &&
+        (name.startsWith("assemble") || name.startsWith("bundle") || name.startsWith("validateSigning"))) {
         doFirst {
             val requiredAdminSigning = mapOf(
                 "RELEASE_STORE_FILE" to signingProp("RELEASE_STORE_FILE"),
@@ -386,8 +395,8 @@ tasks.configureEach {
 
 // Official Viewer releases must never silently fall back to the Admin signing key.
 tasks.configureEach {
-    if (name.contains("ViewerRelease", ignoreCase = true) &&
-        (name.startsWith("assemble") || name.startsWith("bundle") || name == "validateSigningViewerRelease")) {
+    if (name.contains("Viewer", ignoreCase = true) && name.contains("Release", ignoreCase = true) &&
+        (name.startsWith("assemble") || name.startsWith("bundle") || name.startsWith("validateSigning"))) {
         doFirst {
             val requiredViewerSigning = mapOf(
                 "RELEASE_VIEWER_STORE_FILE" to signingProp("RELEASE_VIEWER_STORE_FILE"),

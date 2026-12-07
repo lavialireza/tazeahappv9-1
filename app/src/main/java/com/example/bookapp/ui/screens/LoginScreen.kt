@@ -21,6 +21,8 @@ fun LoginScreen(onLoginSuccess: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            // Keep the login form clear of status/navigation bars on edge-to-edge devices.
+            .safeDrawingPadding()
             // وقتی کیبورد باز می‌شود این پدینگ صفحه را بالا می‌کشد تا کادرها زیر کیبورد پنهان نشوند
             .imePadding()
             .verticalScroll(rememberScrollState())
