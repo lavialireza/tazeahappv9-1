@@ -3,6 +3,7 @@ package com.example.bookapp
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.lifecycle.lifecycleScope
@@ -13,8 +14,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowInsetsControllerCompat
 import com.example.bookapp.data.Prefs
 import com.example.bookapp.data.ViewerAccessTransfer
 import com.example.bookapp.data.AppDatabase
@@ -52,6 +55,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android 15/16 enforces edge-to-edge for apps targeting API 35+.
+        // Enable it consistently on older Android versions as well; Compose screens
+        // apply safe/system-bar insets so content remains readable and reachable.
+        enableEdgeToEdge()
         handleViewerAccessIntent(intent)
         if (BuildConfig.PUBLIC_VIEWER) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -128,6 +135,14 @@ class MainActivity : ComponentActivity() {
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                     notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 }
+            }
+
+            // Keep system-bar icon contrast synchronized with the app's own theme
+            // (which may differ from the device-wide dark-mode setting).
+            SideEffect {
+                val insetsController = WindowInsetsControllerCompat(window, window.decorView)
+                insetsController.isAppearanceLightStatusBars = !darkMode
+                insetsController.isAppearanceLightNavigationBars = !darkMode
             }
 
             val colorScheme = colorSchemeFor(themeChoice, darkMode)
