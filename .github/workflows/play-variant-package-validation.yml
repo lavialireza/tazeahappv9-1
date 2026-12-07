@@ -1,0 +1,105 @@
+name: Google Play Variant Package Validation
+
+on:
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tazieh-play-package-validation-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  package-play-variants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout PR source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install Android 16 SDK platform and build tools
+        shell: bash
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      # Temporary CI-only keys satisfy the project's release-signing guards.
+      # They are not production keys, are never uploaded, and disappear with the runner.
+      - name: Generate temporary CI signing keystores
+        shell: bash
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -noprompt -v \
+            -keystore "$RUNNER_TEMP/admin-play-ci.jks" \
+            -storetype JKS -storepass "ci-only-password" \
+            -keypass "ci-only-password" -alias "admin-play-ci" \
+            -keyalg RSA -keysize 2048 -validity 2 \
+            -dname "CN=Temporary Admin Play CI"
+          keytool -genkeypair -noprompt -v \
+            -keystore "$RUNNER_TEMP/viewer-play-ci.jks" \
+            -storetype JKS -storepass "ci-only-password" \
+            -keypass "ci-only-password" -alias "viewer-play-ci" \
+            -keyalg RSA -keysize 2048 -validity 2 \
+            -dname "CN=Temporary Viewer Play CI"
+
+      - name: Build Admin and Viewer Play APKs with temporary CI keys
+        shell: bash
+        env:
+          RELEASE_STORE_FILE: ${{ runner.temp }}/admin-play-ci.jks
+          RELEASE_STORE_PASSWORD: ci-only-password
+          RELEASE_KEY_ALIAS: admin-play-ci
+          RELEASE_KEY_PASSWORD: ci-only-password
+          RELEASE_VIEWER_STORE_FILE: ${{ runner.temp }}/viewer-play-ci.jks
+          RELEASE_VIEWER_STORE_PASSWORD: ci-only-password
+          RELEASE_VIEWER_KEY_ALIAS: viewer-play-ci
+          RELEASE_VIEWER_KEY_PASSWORD: ci-only-password
+        run: |
+          set -euo pipefail
+          gradle \
+            :app:assembleAdminPlayRelease \
+            :app:assembleViewerPlayRelease \
+            --stacktrace --warning-mode all
+
+      - name: Verify Play APK package IDs and permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt -perm -111 | sort -V | tail -n 1)"
+          test -n "$AAPT" && test -x "$AAPT"
+
+          ADMIN_APK="$(find app/build/outputs/apk -type f -name '*.apk' -path '*/admin/playRelease/*' | head -n 1)"
+          VIEWER_APK="$(find app/build/outputs/apk -type f -name '*.apk' -path '*/viewer/playRelease/*' | head -n 1)"
+          test -n "$ADMIN_APK" && test -f "$ADMIN_APK"
+          test -n "$VIEWER_APK" && test -f "$VIEWER_APK"
+
+          "$AAPT" dump badging "$ADMIN_APK" | grep -F "package: name='com.example.bookapp'"
+          "$AAPT" dump badging "$VIEWER_APK" | grep -F "package: name='com.example.bookapp.viewer'"
+
+          for apk in "$ADMIN_APK" "$VIEWER_APK"; do
+            if "$AAPT" dump permissions "$apk" | grep -F "android.permission.REQUEST_INSTALL_PACKAGES"; then
+              echo "ERROR: Play APK still requests REQUEST_INSTALL_PACKAGES: $apk"
+              exit 1
+            fi
+          done
+
+          echo "SUCCESS: Both Play APK variants were packaged with distinct application IDs and without the external APK installation permission."
+          echo "Temporary CI-signed APKs are validation outputs only; they are not uploaded or published."
