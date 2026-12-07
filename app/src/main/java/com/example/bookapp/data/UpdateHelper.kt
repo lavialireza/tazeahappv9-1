@@ -73,6 +73,7 @@ object UpdateHelper {
 
     suspend fun checkForUpdate(currentVersionCode: Int): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
         runCatching {
+            check(BuildConfig.ENABLE_EXTERNAL_UPDATER) { "به‌روزرسانی مستقل APK در نسخه Google Play غیرفعال است." }
             // برنامه در حالت عادی آفلاین است. فقط با زدن «بررسی بروزرسانی»
             // به آدرس‌های سرور همان Flavor وصل می‌شود. اگر چند آدرس پشتیبان
             // تنظیم شده باشد، به‌ترتیب امتحان می‌شوند تا یکی جواب بدهد؛ آدرس
@@ -240,6 +241,7 @@ object UpdateHelper {
         forceUpdate: Boolean = false,
         releaseNotes: List<String> = emptyList()
     ): Result<GeneratedManifest> = runCatching {
+        check(BuildConfig.ENABLE_EXTERNAL_UPDATER) { "ساخت Update Manifest در نسخه Google Play غیرفعال است." }
         require(apkFile.isFile) { "فایل APK پیدا نشد." }
         require(minSupportedVersion >= 0) { "حداقل نسخه پشتیبانی‌شده نمی‌تواند منفی باشد." }
         val trimmedUrl = apkUrl.trim()
@@ -291,6 +293,7 @@ object UpdateHelper {
         onProgress: (percent: Int) -> Unit = {}
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            check(BuildConfig.ENABLE_EXTERNAL_UPDATER) { "نصب به‌روزرسانی APK در نسخه Google Play غیرفعال است." }
             require(info.buildNumber > 0) { "شماره نسخه بروزرسانی نامعتبر است." }
             require(info.downloadUrl.startsWith("https://")) { "آدرس دانلود APK باید امن (HTTPS) باشد." }
             require(info.minSupportedVersion >= 0 && info.minSupportedVersion <= info.buildNumber) {
