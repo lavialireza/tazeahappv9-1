@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "\${GITHUB_REF}" = "refs/heads/main"
+          test "${GITHUB_REF}" = "refs/heads/main"
 
       - name: Checkout source
         uses: actions/checkout@v4
@@ -34,24 +34,24 @@ jobs:
       - name: Validate required Cafe Bazaar signing configuration
         shell: bash
         env:
-          BAZAAR_ADMIN_KEYSTORE_BASE64: \${{ secrets.BAZAAR_ADMIN_KEYSTORE_BASE64 }}
-          BAZAAR_ADMIN_STORE_PASSWORD: \${{ secrets.BAZAAR_ADMIN_STORE_PASSWORD }}
-          BAZAAR_ADMIN_KEY_ALIAS: \${{ secrets.BAZAAR_ADMIN_KEY_ALIAS }}
-          BAZAAR_ADMIN_KEY_PASSWORD: \${{ secrets.BAZAAR_ADMIN_KEY_PASSWORD }}
-          BAZAAR_VIEWER_KEYSTORE_BASE64: \${{ secrets.BAZAAR_VIEWER_KEYSTORE_BASE64 }}
-          BAZAAR_VIEWER_STORE_PASSWORD: \${{ secrets.BAZAAR_VIEWER_STORE_PASSWORD }}
-          BAZAAR_VIEWER_KEY_ALIAS: \${{ secrets.BAZAAR_VIEWER_KEY_ALIAS }}
-          BAZAAR_VIEWER_KEY_PASSWORD: \${{ secrets.BAZAAR_VIEWER_KEY_PASSWORD }}
-          ADMIN_POLICY_PRIVATE_KEY: \${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
-          POLICY_PUBLIC_KEY: \${{ vars.POLICY_PUBLIC_KEY }}
-          UPDATE_MANIFEST_PUBLIC_KEY: \${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
+          BAZAAR_ADMIN_KEYSTORE_BASE64: ${{ secrets.BAZAAR_ADMIN_KEYSTORE_BASE64 }}
+          BAZAAR_ADMIN_STORE_PASSWORD: ${{ secrets.BAZAAR_ADMIN_STORE_PASSWORD }}
+          BAZAAR_ADMIN_KEY_ALIAS: ${{ secrets.BAZAAR_ADMIN_KEY_ALIAS }}
+          BAZAAR_ADMIN_KEY_PASSWORD: ${{ secrets.BAZAAR_ADMIN_KEY_PASSWORD }}
+          BAZAAR_VIEWER_KEYSTORE_BASE64: ${{ secrets.BAZAAR_VIEWER_KEYSTORE_BASE64 }}
+          BAZAAR_VIEWER_STORE_PASSWORD: ${{ secrets.BAZAAR_VIEWER_STORE_PASSWORD }}
+          BAZAAR_VIEWER_KEY_ALIAS: ${{ secrets.BAZAAR_VIEWER_KEY_ALIAS }}
+          BAZAAR_VIEWER_KEY_PASSWORD: ${{ secrets.BAZAAR_VIEWER_KEY_PASSWORD }}
+          ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
+          POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
         run: |
           set -euo pipefail
           missing=""
           for name in BAZAAR_ADMIN_KEYSTORE_BASE64 BAZAAR_ADMIN_STORE_PASSWORD BAZAAR_ADMIN_KEY_ALIAS BAZAAR_ADMIN_KEY_PASSWORD \
             BAZAAR_VIEWER_KEYSTORE_BASE64 BAZAAR_VIEWER_STORE_PASSWORD BAZAAR_VIEWER_KEY_ALIAS BAZAAR_VIEWER_KEY_PASSWORD \
             ADMIN_POLICY_PRIVATE_KEY POLICY_PUBLIC_KEY UPDATE_MANIFEST_PUBLIC_KEY; do
-            if [ -z "\${!name:-}" ]; then missing="$missing $name"; fi
+            if [ -z "${!name:-}" ]; then missing="$missing $name"; fi
           done
           if [ -n "$missing" ]; then
             echo "Missing required GitHub secrets/variables:$missing" >&2
@@ -88,12 +88,12 @@ jobs:
       - name: Decode and verify separate Bazaar signing keystores
         shell: bash
         env:
-          BAZAAR_ADMIN_KEYSTORE_BASE64: \${{ secrets.BAZAAR_ADMIN_KEYSTORE_BASE64 }}
-          BAZAAR_ADMIN_STORE_PASSWORD: \${{ secrets.BAZAAR_ADMIN_STORE_PASSWORD }}
-          BAZAAR_ADMIN_KEY_ALIAS: \${{ secrets.BAZAAR_ADMIN_KEY_ALIAS }}
-          BAZAAR_VIEWER_KEYSTORE_BASE64: \${{ secrets.BAZAAR_VIEWER_KEYSTORE_BASE64 }}
-          BAZAAR_VIEWER_STORE_PASSWORD: \${{ secrets.BAZAAR_VIEWER_STORE_PASSWORD }}
-          BAZAAR_VIEWER_KEY_ALIAS: \${{ secrets.BAZAAR_VIEWER_KEY_ALIAS }}
+          BAZAAR_ADMIN_KEYSTORE_BASE64: ${{ secrets.BAZAAR_ADMIN_KEYSTORE_BASE64 }}
+          BAZAAR_ADMIN_STORE_PASSWORD: ${{ secrets.BAZAAR_ADMIN_STORE_PASSWORD }}
+          BAZAAR_ADMIN_KEY_ALIAS: ${{ secrets.BAZAAR_ADMIN_KEY_ALIAS }}
+          BAZAAR_VIEWER_KEYSTORE_BASE64: ${{ secrets.BAZAAR_VIEWER_KEYSTORE_BASE64 }}
+          BAZAAR_VIEWER_STORE_PASSWORD: ${{ secrets.BAZAAR_VIEWER_STORE_PASSWORD }}
+          BAZAAR_VIEWER_KEY_ALIAS: ${{ secrets.BAZAAR_VIEWER_KEY_ALIAS }}
         run: |
           set -euo pipefail
           mkdir -p ci
@@ -113,34 +113,34 @@ jobs:
 
       - name: Build Admin Cafe Bazaar AAB
         env:
-          RELEASE_STORE_FILE: \${{ github.workspace }}/ci/bazaar-admin.jks
-          RELEASE_STORE_PASSWORD: \${{ secrets.BAZAAR_ADMIN_STORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: \${{ secrets.BAZAAR_ADMIN_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: \${{ secrets.BAZAAR_ADMIN_KEY_PASSWORD }}
-          POLICY_PUBLIC_KEY: \${{ vars.POLICY_PUBLIC_KEY }}
-          UPDATE_MANIFEST_PUBLIC_KEY: \${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
-          ADMIN_POLICY_PRIVATE_KEY: \${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
+          RELEASE_STORE_FILE: ${{ github.workspace }}/ci/bazaar-admin.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.BAZAAR_ADMIN_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.BAZAAR_ADMIN_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.BAZAAR_ADMIN_KEY_PASSWORD }}
+          POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
+          ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
         run: gradle :app:bundleAdminPlayRelease -PreleaseNumber=$GITHUB_RUN_NUMBER --stacktrace
 
       - name: Build Viewer Cafe Bazaar AAB
         env:
-          RELEASE_VIEWER_STORE_FILE: \${{ github.workspace }}/ci/bazaar-viewer.jks
-          RELEASE_VIEWER_STORE_PASSWORD: \${{ secrets.BAZAAR_VIEWER_STORE_PASSWORD }}
-          RELEASE_VIEWER_KEY_ALIAS: \${{ secrets.BAZAAR_VIEWER_KEY_ALIAS }}
-          RELEASE_VIEWER_KEY_PASSWORD: \${{ secrets.BAZAAR_VIEWER_KEY_PASSWORD }}
-          POLICY_PUBLIC_KEY: \${{ vars.POLICY_PUBLIC_KEY }}
-          UPDATE_MANIFEST_PUBLIC_KEY: \${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
+          RELEASE_VIEWER_STORE_FILE: ${{ github.workspace }}/ci/bazaar-viewer.jks
+          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.BAZAAR_VIEWER_STORE_PASSWORD }}
+          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.BAZAAR_VIEWER_KEY_ALIAS }}
+          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.BAZAAR_VIEWER_KEY_PASSWORD }}
+          POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
         run: gradle :app:bundleViewerPlayRelease -PreleaseNumber=$GITHUB_RUN_NUMBER --stacktrace
 
       - name: Generate Cafe Bazaar BIN files and verify AAB signatures
         shell: bash
         env:
-          BAZAAR_ADMIN_STORE_PASSWORD: \${{ secrets.BAZAAR_ADMIN_STORE_PASSWORD }}
-          BAZAAR_ADMIN_KEY_PASSWORD: \${{ secrets.BAZAAR_ADMIN_KEY_PASSWORD }}
-          BAZAAR_ADMIN_KEY_ALIAS: \${{ secrets.BAZAAR_ADMIN_KEY_ALIAS }}
-          BAZAAR_VIEWER_STORE_PASSWORD: \${{ secrets.BAZAAR_VIEWER_STORE_PASSWORD }}
-          BAZAAR_VIEWER_KEY_PASSWORD: \${{ secrets.BAZAAR_VIEWER_KEY_PASSWORD }}
-          BAZAAR_VIEWER_KEY_ALIAS: \${{ secrets.BAZAAR_VIEWER_KEY_ALIAS }}
+          BAZAAR_ADMIN_STORE_PASSWORD: ${{ secrets.BAZAAR_ADMIN_STORE_PASSWORD }}
+          BAZAAR_ADMIN_KEY_PASSWORD: ${{ secrets.BAZAAR_ADMIN_KEY_PASSWORD }}
+          BAZAAR_ADMIN_KEY_ALIAS: ${{ secrets.BAZAAR_ADMIN_KEY_ALIAS }}
+          BAZAAR_VIEWER_STORE_PASSWORD: ${{ secrets.BAZAAR_VIEWER_STORE_PASSWORD }}
+          BAZAAR_VIEWER_KEY_PASSWORD: ${{ secrets.BAZAAR_VIEWER_KEY_PASSWORD }}
+          BAZAAR_VIEWER_KEY_ALIAS: ${{ secrets.BAZAAR_VIEWER_KEY_ALIAS }}
         run: |
           set -euo pipefail
           mkdir -p dist/admin dist/viewer
@@ -188,7 +188,7 @@ jobs:
           set -euo pipefail
           BUNDLETOOL_VERSION="1.18.2"
           curl --fail --silent --show-error --location \
-            "https://github.com/google/bundletool/releases/download/\${BUNDLETOOL_VERSION}/bundletool-all-\${BUNDLETOOL_VERSION}.jar" \
+            "https://github.com/google/bundletool/releases/download/${BUNDLETOOL_VERSION}/bundletool-all-${BUNDLETOOL_VERSION}.jar" \
             --output "$RUNNER_TEMP/bundletool.jar"
           ADMIN_AAB="$(find dist/admin -maxdepth 1 -type f -name '*.aab' -print -quit)"
           VIEWER_AAB="$(find dist/viewer -maxdepth 1 -type f -name '*.aab' -print -quit)"
@@ -211,7 +211,7 @@ jobs:
       - name: Upload Bazaar AAB + BIN artifacts (no publication)
         uses: actions/upload-artifact@v4
         with:
-          name: cafebazaar-aab-bin-run-\${{ github.run_number }}
+          name: cafebazaar-aab-bin-run-${{ github.run_number }}
           path: |
             dist/admin/*.aab
             dist/admin/*.bin
