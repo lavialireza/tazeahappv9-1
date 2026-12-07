@@ -5,6 +5,15 @@ name: Build Cafe Bazaar AAB + BIN
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm_production_build:
+        description: 'تأیید می‌کنم که فقط فایل‌های امضاشده AAB و BIN ساخته و به‌صورت Artifact ذخیره شوند؛ هیچ انتشاری انجام نشود.'
+        required: true
+        type: choice
+        options:
+          - 'NO - do not sign'
+          - 'YES - build AAB + BIN'
+        default: 'NO - do not sign'
 
 permissions:
   contents: read
@@ -15,7 +24,7 @@ concurrency:
 
 jobs:
   build-bazaar-packages:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.confirm_production_build == 'YES - build AAB + BIN'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     environment: production
