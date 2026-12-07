@@ -44,6 +44,30 @@ jobs:
         run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
 
       # No repository secrets or signing keys are exposed to pull-request code.
+      - name: Verify Google Play variants disable external APK updates
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle \
+            :app:generateAdminPlayReleaseBuildConfig \
+            :app:generateViewerPlayReleaseBuildConfig \
+            :app:processAdminPlayReleaseMainManifest \
+            :app:processViewerPlayReleaseMainManifest \
+            --stacktrace --warning-mode all
+
+          for variant in adminPlayRelease viewerPlayRelease; do
+            CONFIG="$(find app/build/generated/source/buildConfig -path "*/${variant}/*/BuildConfig.java" -print -quit)"
+            test -n "$CONFIG"
+            grep -F "ENABLE_EXTERNAL_UPDATER = false" "$CONFIG"
+            MANIFEST="$(find app/build/intermediates -path "*${variant}*" -name AndroidManifest.xml -print | head -n 1)"
+            test -n "$MANIFEST"
+            if grep -F "android.permission.REQUEST_INSTALL_PACKAGES" "$MANIFEST"; then
+              echo "ERROR: APK installation permission remains in ${variant}."
+              exit 1
+            fi
+          done
+          echo "Google Play variants disable the external APK updater and install permission."
+
       - name: Run Admin and Viewer QA unit tests
         run: gradle :app:testAdminQaUnitTest :app:testViewerQaUnitTest --stacktrace --warning-mode all
 
