@@ -117,7 +117,7 @@ jobs:
       - name: Set up Android SDK command-line tools
         uses: android-actions/setup-android@v4
         with:
-          packages: '
+          packages: ''
 
       - name: Install Android 16 SDK platform and build tools
         shell: bash
