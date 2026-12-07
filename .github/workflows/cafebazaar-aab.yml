@@ -1,0 +1,221 @@
+name: Build Signed Cafe Bazaar AABs
+
+# Manual build only. Produces AAB + Bazaar BIN artifacts for both flavors.
+# Never uploads to Cafe Bazaar, creates a release, or publishes an app.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tazieh-cafebazaar-aab
+  cancel-in-progress: false
+
+jobs:
+  build-bazaar-bundles:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Confirm main branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "\${GITHUB_REF}" = "refs/heads/main"
+
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate required Cafe Bazaar signing configuration
+        shell: bash
+        env:
+          BAZAAR_ADMIN_KEYSTORE_BASE64: \${{ secrets.BAZAAR_ADMIN_KEYSTORE_BASE64 }}
+          BAZAAR_ADMIN_STORE_PASSWORD: \${{ secrets.BAZAAR_ADMIN_STORE_PASSWORD }}
+          BAZAAR_ADMIN_KEY_ALIAS: \${{ secrets.BAZAAR_ADMIN_KEY_ALIAS }}
+          BAZAAR_ADMIN_KEY_PASSWORD: \${{ secrets.BAZAAR_ADMIN_KEY_PASSWORD }}
+          BAZAAR_VIEWER_KEYSTORE_BASE64: \${{ secrets.BAZAAR_VIEWER_KEYSTORE_BASE64 }}
+          BAZAAR_VIEWER_STORE_PASSWORD: \${{ secrets.BAZAAR_VIEWER_STORE_PASSWORD }}
+          BAZAAR_VIEWER_KEY_ALIAS: \${{ secrets.BAZAAR_VIEWER_KEY_ALIAS }}
+          BAZAAR_VIEWER_KEY_PASSWORD: \${{ secrets.BAZAAR_VIEWER_KEY_PASSWORD }}
+          ADMIN_POLICY_PRIVATE_KEY: \${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
+          POLICY_PUBLIC_KEY: \${{ vars.POLICY_PUBLIC_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: \${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for name in BAZAAR_ADMIN_KEYSTORE_BASE64 BAZAAR_ADMIN_STORE_PASSWORD BAZAAR_ADMIN_KEY_ALIAS BAZAAR_ADMIN_KEY_PASSWORD \
+            BAZAAR_VIEWER_KEYSTORE_BASE64 BAZAAR_VIEWER_STORE_PASSWORD BAZAAR_VIEWER_KEY_ALIAS BAZAAR_VIEWER_KEY_PASSWORD \
+            ADMIN_POLICY_PRIVATE_KEY POLICY_PUBLIC_KEY UPDATE_MANIFEST_PUBLIC_KEY; do
+            if [ -z "\${!name:-}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "Missing required GitHub secrets/variables:$missing" >&2
+            exit 1
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android 16 SDK platform and build tools
+        shell: bash
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Download and verify official Cafe Bazaar Bundle Signer
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            "https://github.com/cafebazaar/bundle-signer/releases/download/v0.1.14/bundlesigner-0.1.14.jar" \
+            --output "$RUNNER_TEMP/bundlesigner-0.1.14.jar"
+          echo "aef2c387f678558e3a4baddab9730fbdca64ef28a0e2e0245491e1088b4968f5  $RUNNER_TEMP/bundlesigner-0.1.14.jar" | sha256sum --check -
+
+      - name: Decode and verify separate Bazaar signing keystores
+        shell: bash
+        env:
+          BAZAAR_ADMIN_KEYSTORE_BASE64: \${{ secrets.BAZAAR_ADMIN_KEYSTORE_BASE64 }}
+          BAZAAR_ADMIN_STORE_PASSWORD: \${{ secrets.BAZAAR_ADMIN_STORE_PASSWORD }}
+          BAZAAR_ADMIN_KEY_ALIAS: \${{ secrets.BAZAAR_ADMIN_KEY_ALIAS }}
+          BAZAAR_VIEWER_KEYSTORE_BASE64: \${{ secrets.BAZAAR_VIEWER_KEYSTORE_BASE64 }}
+          BAZAAR_VIEWER_STORE_PASSWORD: \${{ secrets.BAZAAR_VIEWER_STORE_PASSWORD }}
+          BAZAAR_VIEWER_KEY_ALIAS: \${{ secrets.BAZAAR_VIEWER_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          mkdir -p ci
+          printf '%s' "$BAZAAR_ADMIN_KEYSTORE_BASE64" | base64 --decode > ci/bazaar-admin.jks
+          printf '%s' "$BAZAAR_VIEWER_KEYSTORE_BASE64" | base64 --decode > ci/bazaar-viewer.jks
+          test -s ci/bazaar-admin.jks
+          test -s ci/bazaar-viewer.jks
+          keytool -list -keystore ci/bazaar-admin.jks -storepass "$BAZAAR_ADMIN_STORE_PASSWORD" -alias "$BAZAAR_ADMIN_KEY_ALIAS" >/dev/null
+          keytool -list -keystore ci/bazaar-viewer.jks -storepass "$BAZAAR_VIEWER_STORE_PASSWORD" -alias "$BAZAAR_VIEWER_KEY_ALIAS" >/dev/null
+          ADMIN_CERT="$(keytool -exportcert -rfc -keystore ci/bazaar-admin.jks -storepass "$BAZAAR_ADMIN_STORE_PASSWORD" -alias "$BAZAAR_ADMIN_KEY_ALIAS" | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          VIEWER_CERT="$(keytool -exportcert -rfc -keystore ci/bazaar-viewer.jks -storepass "$BAZAAR_VIEWER_STORE_PASSWORD" -alias "$BAZAAR_VIEWER_KEY_ALIAS" | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          test "$ADMIN_CERT" != "$VIEWER_CERT" || {
+            echo "Cafe Bazaar Admin and Viewer signing certificates must be different." >&2
+            exit 1
+          }
+          echo "Both Cafe Bazaar keystores are valid and use distinct certificates."
+
+      - name: Build Admin Cafe Bazaar AAB
+        env:
+          RELEASE_STORE_FILE: \${{ github.workspace }}/ci/bazaar-admin.jks
+          RELEASE_STORE_PASSWORD: \${{ secrets.BAZAAR_ADMIN_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: \${{ secrets.BAZAAR_ADMIN_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: \${{ secrets.BAZAAR_ADMIN_KEY_PASSWORD }}
+          POLICY_PUBLIC_KEY: \${{ vars.POLICY_PUBLIC_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: \${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
+          ADMIN_POLICY_PRIVATE_KEY: \${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
+        run: gradle :app:bundleAdminPlayRelease -PreleaseNumber=$GITHUB_RUN_NUMBER --stacktrace
+
+      - name: Build Viewer Cafe Bazaar AAB
+        env:
+          RELEASE_VIEWER_STORE_FILE: \${{ github.workspace }}/ci/bazaar-viewer.jks
+          RELEASE_VIEWER_STORE_PASSWORD: \${{ secrets.BAZAAR_VIEWER_STORE_PASSWORD }}
+          RELEASE_VIEWER_KEY_ALIAS: \${{ secrets.BAZAAR_VIEWER_KEY_ALIAS }}
+          RELEASE_VIEWER_KEY_PASSWORD: \${{ secrets.BAZAAR_VIEWER_KEY_PASSWORD }}
+          POLICY_PUBLIC_KEY: \${{ vars.POLICY_PUBLIC_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: \${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
+        run: gradle :app:bundleViewerPlayRelease -PreleaseNumber=$GITHUB_RUN_NUMBER --stacktrace
+
+      - name: Generate Cafe Bazaar BIN files and verify AAB signatures
+        shell: bash
+        env:
+          BAZAAR_ADMIN_STORE_PASSWORD: \${{ secrets.BAZAAR_ADMIN_STORE_PASSWORD }}
+          BAZAAR_ADMIN_KEY_PASSWORD: \${{ secrets.BAZAAR_ADMIN_KEY_PASSWORD }}
+          BAZAAR_ADMIN_KEY_ALIAS: \${{ secrets.BAZAAR_ADMIN_KEY_ALIAS }}
+          BAZAAR_VIEWER_STORE_PASSWORD: \${{ secrets.BAZAAR_VIEWER_STORE_PASSWORD }}
+          BAZAAR_VIEWER_KEY_PASSWORD: \${{ secrets.BAZAAR_VIEWER_KEY_PASSWORD }}
+          BAZAAR_VIEWER_KEY_ALIAS: \${{ secrets.BAZAAR_VIEWER_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/admin dist/viewer
+          ADMIN_AAB="$(find app/build/outputs/bundle/adminPlayRelease -type f -name '*.aab' -print -quit)"
+          VIEWER_AAB="$(find app/build/outputs/bundle/viewerPlayRelease -type f -name '*.aab' -print -quit)"
+          test -n "$ADMIN_AAB" && test -s "$ADMIN_AAB"
+          test -n "$VIEWER_AAB" && test -s "$VIEWER_AAB"
+          cp "$ADMIN_AAB" dist/admin/
+          cp "$VIEWER_AAB" dist/viewer/
+          ADMIN_DIST_AAB="dist/admin/$(basename "$ADMIN_AAB")"
+          VIEWER_DIST_AAB="dist/viewer/$(basename "$VIEWER_AAB")"
+          jarsigner -verify "$ADMIN_DIST_AAB" >/dev/null
+          jarsigner -verify "$VIEWER_DIST_AAB" >/dev/null
+
+          ADMIN_AAB_CERT="$(keytool -printcert -jarfile "$ADMIN_DIST_AAB" | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          VIEWER_AAB_CERT="$(keytool -printcert -jarfile "$VIEWER_DIST_AAB" | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          ADMIN_KEY_CERT="$(keytool -exportcert -rfc -keystore ci/bazaar-admin.jks -storepass "$BAZAAR_ADMIN_STORE_PASSWORD" -alias "$BAZAAR_ADMIN_KEY_ALIAS" | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          VIEWER_KEY_CERT="$(keytool -exportcert -rfc -keystore ci/bazaar-viewer.jks -storepass "$BAZAAR_VIEWER_STORE_PASSWORD" -alias "$BAZAAR_VIEWER_KEY_ALIAS" | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          test "$ADMIN_AAB_CERT" = "$ADMIN_KEY_CERT"
+          test "$VIEWER_AAB_CERT" = "$VIEWER_KEY_CERT"
+
+          java -jar "$RUNNER_TEMP/bundlesigner-0.1.14.jar" genbin -v \
+            --bundle "$ADMIN_DIST_AAB" --bin dist/admin \
+            --v2-signing-enabled true --v3-signing-enabled false \
+            --ks ci/bazaar-admin.jks --ks-key-alias "$BAZAAR_ADMIN_KEY_ALIAS" \
+            --ks-pass stdin --key-pass stdin \
+            < <(printf '%s\n%s\n' "$BAZAAR_ADMIN_STORE_PASSWORD" "$BAZAAR_ADMIN_KEY_PASSWORD")
+
+          java -jar "$RUNNER_TEMP/bundlesigner-0.1.14.jar" genbin -v \
+            --bundle "$VIEWER_DIST_AAB" --bin dist/viewer \
+            --v2-signing-enabled true --v3-signing-enabled false \
+            --ks ci/bazaar-viewer.jks --ks-key-alias "$BAZAAR_VIEWER_KEY_ALIAS" \
+            --ks-pass stdin --key-pass stdin \
+            < <(printf '%s\n%s\n' "$BAZAAR_VIEWER_STORE_PASSWORD" "$BAZAAR_VIEWER_KEY_PASSWORD")
+
+          ADMIN_BIN="$(find dist/admin -maxdepth 1 -type f -name '*.bin' -print -quit)"
+          VIEWER_BIN="$(find dist/viewer -maxdepth 1 -type f -name '*.bin' -print -quit)"
+          test -n "$ADMIN_BIN" && test -s "$ADMIN_BIN"
+          test -n "$VIEWER_BIN" && test -s "$VIEWER_BIN"
+          echo "Generated Admin AAB + BIN and Viewer AAB + BIN."
+
+      - name: Verify package IDs in both AAB files
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUNDLETOOL_VERSION="1.18.2"
+          curl --fail --silent --show-error --location \
+            "https://github.com/google/bundletool/releases/download/\${BUNDLETOOL_VERSION}/bundletool-all-\${BUNDLETOOL_VERSION}.jar" \
+            --output "$RUNNER_TEMP/bundletool.jar"
+          ADMIN_AAB="$(find dist/admin -maxdepth 1 -type f -name '*.aab' -print -quit)"
+          VIEWER_AAB="$(find dist/viewer -maxdepth 1 -type f -name '*.aab' -print -quit)"
+          ADMIN_ID="$(java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$ADMIN_AAB" --module=base --xpath='/manifest/@package')"
+          VIEWER_ID="$(java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle="$VIEWER_AAB" --module=base --xpath='/manifest/@package')"
+          test "$ADMIN_ID" = "com.example.bookapp"
+          test "$VIEWER_ID" = "com.example.bookapp.viewer"
+          echo "Verified Admin package: $ADMIN_ID"
+          echo "Verified Viewer package: $VIEWER_ID"
+
+      - name: Remove decoded private signing material
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f ci/bazaar-admin.jks ci/bazaar-viewer.jks
+          rm -f "$RUNNER_TEMP/bundlesigner-0.1.14.jar" "$RUNNER_TEMP/bundletool.jar"
+          rmdir ci 2>/dev/null || true
+
+      - name: Upload Bazaar AAB + BIN artifacts (no publication)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cafebazaar-aab-bin-run-\${{ github.run_number }}
+          path: |
+            dist/admin/*.aab
+            dist/admin/*.bin
+            dist/viewer/*.aab
+            dist/viewer/*.bin
+          if-no-files-found: error
+          retention-days: 7
