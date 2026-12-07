@@ -56,11 +56,35 @@ jobs:
             --stacktrace --warning-mode all
 
           for variant in adminPlayRelease viewerPlayRelease; do
-            CONFIG="$(find app/build/generated/source/buildConfig -path "*/${variant}/*/BuildConfig.java" -print -quit)"
-            test -n "$CONFIG"
-            grep -F "ENABLE_EXTERNAL_UPDATER = false" "$CONFIG"
-            MANIFEST="$(find app/build/intermediates -path "*${variant}*" -name AndroidManifest.xml -print | head -n 1)"
-            test -n "$MANIFEST"
+            echo "Checking generated BuildConfig for ${variant}..."
+            CONFIG=""
+            while IFS= read -r candidate; do
+              if [[ "$candidate" == *"/${variant}/"* ]] && grep -qF "ENABLE_EXTERNAL_UPDATER = false" "$candidate"; then
+                CONFIG="$candidate"
+                break
+              fi
+            done < <(find app/build/generated/source/buildConfig -type f -name BuildConfig.java -print)
+            if [[ -z "$CONFIG" ]]; then
+              echo "ERROR: Could not find the generated ${variant} BuildConfig with ENABLE_EXTERNAL_UPDATER=false."
+              find app/build/generated/source/buildConfig -type f -name BuildConfig.java -print
+              exit 1
+            fi
+            echo "Verified: $CONFIG"
+
+            echo "Checking merged manifest for ${variant}..."
+            MANIFEST=""
+            while IFS= read -r candidate; do
+              if [[ "$candidate" == *"/${variant}/"* ]]; then
+                MANIFEST="$candidate"
+                break
+              fi
+            done < <(find app/build/intermediates -type f -path "*/merged_manifest/*" -name AndroidManifest.xml -print)
+            if [[ -z "$MANIFEST" ]]; then
+              echo "ERROR: Could not find the merged manifest for ${variant}."
+              find app/build/intermediates -type f -name AndroidManifest.xml -print
+              exit 1
+            fi
+            echo "Verified merged manifest: $MANIFEST"
             if grep -F "android.permission.REQUEST_INSTALL_PACKAGES" "$MANIFEST"; then
               echo "ERROR: APK installation permission remains in ${variant}."
               exit 1
