@@ -56,10 +56,11 @@ jobs:
             --stacktrace --warning-mode all
 
           for variant in adminPlayRelease viewerPlayRelease; do
-            echo "Checking generated BuildConfig for ${variant}..."
+            flavor="${variant%PlayRelease}"
+            echo "Checking generated BuildConfig for ${variant} (flavor: ${flavor})..."
             CONFIG=""
             while IFS= read -r candidate; do
-              if [[ "$candidate" == *"/${variant}/"* ]] && grep -qF "ENABLE_EXTERNAL_UPDATER = false" "$candidate"; then
+              if [[ "$candidate" == *"/${flavor}/playRelease/"* ]] && grep -qF "ENABLE_EXTERNAL_UPDATER = false" "$candidate"; then
                 CONFIG="$candidate"
                 break
               fi
@@ -71,10 +72,10 @@ jobs:
             fi
             echo "Verified: $CONFIG"
 
-            echo "Checking merged manifest for ${variant}..."
+            echo "Checking merged manifest for ${variant} (flavor: ${flavor})..."
             MANIFEST=""
             while IFS= read -r candidate; do
-              if [[ "$candidate" == *"/${variant}/"* ]]; then
+              if [[ "$candidate" == *"/${flavor}/playRelease/"* ]]; then
                 MANIFEST="$candidate"
                 break
               fi
