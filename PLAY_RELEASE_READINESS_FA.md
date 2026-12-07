@@ -26,11 +26,18 @@ Android Gradle Plugin برای flavorهای فعلی taskهای زیر را فر
 
 در Google Play App Signing، کلید بارگذاری (Upload key) برای ارسال AAB استفاده می‌شود و Google Play APKهای نهایی را با کلید امضای برنامه (App signing key) امضا می‌کند. در نتیجه، APK مستقلی که با keystore محلی فعلی امضا شده باشد لزوماً روی نصب Play قابل نصب به‌عنوان به‌روزرسانی نیست. به‌روزرسانی نصب Play باید از Google Play انجام شود.
 
-پیش از ساخت AAB نهایی باید یک variant مخصوص Play تعریف و بررسی شود که:
-1. کانال به‌روزرسانی APK مستقل را غیرفعال کند؛
-2. رابط کاربری بررسی/نصب APK مستقل را برای نسخه Play نشان ندهد؛
-3. برای Admin و Viewer، کلید بارگذاری مستقل و صحیح را به کار ببرد؛
-4. هیچ Secret یا کلید خصوصی را در سورس مخزن قرار ندهد.
+برای جداسازی دو مسیر، build type مستقل `playRelease` اضافه شده است. Variantهای آن `adminPlayRelease` و `viewerPlayRelease` هستند و taskهای AAB آن‌ها به‌ترتیب `:app:bundleAdminPlayRelease` و `:app:bundleViewerPlayRelease` خواهند بود.
+
+در این variant:
+1. `BuildConfig.ENABLE_EXTERNAL_UPDATER` برابر false است؛ دکمه، تاریخچه و ابزار ساخت Update Manifest مستقل در صفحه تنظیمات پنهان می‌شوند؛
+2. توابع بررسی، ساخت Manifest و نصب APK مستقل در `UpdateHelper` نیز در زمان اجرا fail-closed هستند؛
+3. آدرس سرور به‌روزرسانی مستقل خالی می‌شود؛
+4. مجوز `REQUEST_INSTALL_PACKAGES` از Manifest نهایی Play حذف می‌شود؛
+5. سخت‌گیری کوچک‌سازی و مبهم‌سازی Release حفظ می‌شود و هر Flavor همچنان از keystore مستقل خودش استفاده می‌کند.
+
+کلیدهای فعلی Admin و Viewer در این طرح نقش Upload Key برای ارسال AAB را خواهند داشت؛ کلید App Signing که Google Play برای APKهای نصب‌شده تولید/مدیریت می‌کند، تصمیم جداگانه‌ای در Play Console است. به همین دلیل مسیر نصب APK مستقل در نسخه Play عمداً خاموش است.
+
+CI اکنون باید تنظیمات BuildConfig و حذف مجوز نصب APK را برای هر دو Play variant کنترل کند. این کنترل‌ها به Secretهای امضای انتشار نیاز ندارند و به‌تنهایی AAB تولید یا منتشر نمی‌کنند.
 
 Workflow فعلی `release.yml` همچنان مسیر APK مستقل را منتشر می‌کند و نباید برای انتشار Google Play اجرا شود.
 
