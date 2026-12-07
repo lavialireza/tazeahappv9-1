@@ -124,6 +124,23 @@ jobs:
           }
           echo "Both independent signing keystores are valid."
 
+      - name: Validate Admin Policy key pair
+        shell: bash
+        env:
+          ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
+          POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$ADMIN_POLICY_PRIVATE_KEY" | tr -d '\r\n ' | base64 --decode > ci/policy-private.der
+          chmod 600 ci/policy-private.der
+          DER_PUBLIC="$(openssl pkey -inform DER -in ci/policy-private.der -pubout -outform DER 2>/dev/null | base64 -w0)"
+          EXPECTED_PUBLIC="$(printf '%s' "$POLICY_PUBLIC_KEY" | tr -d '\r\n ')"
+          test "$DER_PUBLIC" = "$EXPECTED_PUBLIC" || {
+            echo "ADMIN_POLICY_PRIVATE_KEY does not match POLICY_PUBLIC_KEY." >&2
+            exit 1
+          }
+          echo "Admin Policy signing key pair verified."
+
       - name: Build Admin Bazaar AAB
         env:
           RELEASE_STORE_FILE: ${{ github.workspace }}/ci/admin-signing.jks
@@ -219,7 +236,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          rm -f ci/admin-signing.jks ci/viewer-signing.jks "$RUNNER_TEMP/bundletool/bundletool.jar"
+          rm -f ci/admin-signing.jks ci/viewer-signing.jks ci/policy-private.der "$RUNNER_TEMP/bundletool/bundletool.jar"
           rm -rf "$RUNNER_TEMP/bazaar-admin-bin" "$RUNNER_TEMP/bazaar-viewer-bin"
           rmdir ci 2>/dev/null || true
 
