@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -239,7 +240,10 @@ fun AppNavigation(
     val currentRoute = currentEntry?.destination?.route
     val showGlobalNavigation = currentRoute != null && currentRoute !in setOf(ROUTE_SPLASH, ROUTE_ONBOARDING, ROUTE_LOGIN, ROUTE_MAIN_MENU)
 
-    Column(Modifier.fillMaxSize()) {
+    // Apply system-bar/cutout insets once at the app root so the custom global navigation row
+    // and every destination remain inside the safe drawing area on Android 15/16 edge-to-edge.
+    // Descendant Scaffold and screen inset modifiers observe the consumed insets.
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         if (showGlobalNavigation) {
             Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
                 Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
