@@ -255,4 +255,4 @@ jobs:
           name: cafebazaar-admin-viewer-aab-bin-run-${{ github.run_number }}
           path: dist/cafebazaar/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
