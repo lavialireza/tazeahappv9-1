@@ -1,11 +1,20 @@
 name: Build Signed Google Play AABs
 
 # Manual production signing only. This workflow builds AABs and stores them as
-# short-lived GitHub Actions artifacts; it never uploads to Google Play or an
+# 30-day GitHub Actions artifacts; it never uploads to Google Play or an
 # update repository and never creates APK release packages.
 
 on:
   workflow_dispatch:
+    inputs:
+      confirm_production_build:
+        description: 'تأیید می‌کنم که فقط فایل‌های AAB امضاشده ساخته و به‌صورت Artifact ذخیره شوند؛ هیچ بارگذاری یا انتشاری انجام نشود.'
+        required: true
+        type: choice
+        options:
+          - 'NO - do not sign'
+          - 'YES - build signed AABs'
+        default: 'NO - do not sign'
 
 permissions:
   contents: read
@@ -16,7 +25,7 @@ concurrency:
 
 jobs:
   build-aabs:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.confirm_production_build == 'YES - build signed AABs'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: production
@@ -195,4 +204,4 @@ jobs:
             app/build/outputs/bundle/adminPlayRelease/*.aab
             app/build/outputs/bundle/viewerPlayRelease/*.aab
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
