@@ -122,6 +122,8 @@ topBar = {
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
+                // Keep the branded header clear of the native app title bar.
+                .padding(top = 56.dp)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center

@@ -69,8 +69,14 @@ import com.example.bookapp.data.ViewerAccessPolicy
 import com.example.bookapp.ui.screens.*
 import kotlinx.coroutines.launch
 
+// Viewer-facing features can be re-enabled later by changing these flags.
+private const val VIEWER_LOGIN_ENABLED = false
+private const val VIEWER_ENCYCLOPEDIA_VISIBLE = false
+private const val VIEWER_CORRECTIONS_VISIBLE = false
+
 private const val ROUTE_SPLASH = "splash"
 private const val ROUTE_ONBOARDING = "onboarding"
+private const val ROUTE_NOTIFICATION_PERMISSION = "notification_permission"
 private const val ROUTE_LOGIN = "login"
 private const val ROUTE_MAIN_MENU = "main_menu"
 private const val ROUTE_LIBRARY_HOME = "library_home"
@@ -146,6 +152,21 @@ fun AppNavigation(
     val publicViewer = BuildConfig.PUBLIC_VIEWER
     var viewerPermissions by remember(publicViewer) { mutableStateOf(if (publicViewer) ViewerAccessPolicy.getEffectivePermissions(context) else ViewerAccessPolicy.permissionLabels.keys.associateWith { true }) }
     val navController: NavHostController = rememberNavController()
+    fun routeAfterNotificationPermission() {
+        val currentVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        val shownVersion = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+            .getString("onboarding_shown_version", "")
+        val next = if (shownVersion == currentVersion) ROUTE_LOGIN else ROUTE_ONBOARDING
+        navController.navigate(next) {
+            popUpTo(ROUTE_NOTIFICATION_PERMISSION) { inclusive = true }
+        }
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        // پس از دریافت نتیجهٔ سیستم (تأیید یا رد)، مرحلهٔ بعدی اجرا می‌شود.
+        routeAfterNotificationPermission()
+    }
     fun featureEnabled(key: String): Boolean {
         if (!publicViewer) return true
         return ViewerPermissionEngine.can(viewerPermissions, key)
@@ -238,7 +259,7 @@ fun AppNavigation(
         }
     }
     val currentRoute = currentEntry?.destination?.route
-    val showGlobalNavigation = currentRoute != null && currentRoute !in setOf(ROUTE_SPLASH, ROUTE_ONBOARDING, ROUTE_LOGIN, ROUTE_MAIN_MENU)
+    val showGlobalNavigation = currentRoute != null && currentRoute !in setOf(ROUTE_SPLASH, ROUTE_NOTIFICATION_PERMISSION, ROUTE_ONBOARDING, ROUTE_LOGIN, ROUTE_MAIN_MENU)
 
     // Apply system-bar/cutout insets once at the app root so the custom global navigation row
     // and every destination remain inside the safe drawing area on Android 15/16 edge-to-edge.
@@ -307,16 +328,34 @@ fun AppNavigation(
 
         composable(ROUTE_SPLASH) {
             SplashScreen(onFinished = {
-                val next = if (Prefs.isOnboardingShown(context)) ROUTE_LOGIN else ROUTE_ONBOARDING
-                navController.navigate(next) {
+                // درخواست مجوز بلافاصله پس از پایان Splash انجام می‌شود.
+                navController.navigate(ROUTE_NOTIFICATION_PERMISSION) {
                     popUpTo(ROUTE_SPLASH) { inclusive = true }
                 }
             })
         }
 
+        composable(ROUTE_NOTIFICATION_PERMISSION) {
+            // تا زمان پاسخ کاربر، همان تصویر و پس‌زمینهٔ Splash باقی می‌ماند.
+            SplashScreen(onFinished = {})
+            LaunchedEffect(Unit) {
+                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        context, android.Manifest.permission.POST_NOTIFICATIONS
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    routeAfterNotificationPermission()
+                } else {
+                    notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
+
         composable(ROUTE_ONBOARDING) {
             OnboardingScreen(onFinished = {
-                Prefs.setOnboardingShown(context)
+                val currentVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+                context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+                    .edit().putString("onboarding_shown_version", currentVersion).apply()
                 navController.navigate(ROUTE_LOGIN) {
                     popUpTo(ROUTE_ONBOARDING) { inclusive = true }
                 }
@@ -324,11 +363,20 @@ fun AppNavigation(
         }
 
         composable(ROUTE_LOGIN) {
-            LoginScreen(onLoginSuccess = {
-                navController.navigate(postLoginRoute()) {
-                    popUpTo(ROUTE_LOGIN) { inclusive = true }
+            if (publicViewer && !VIEWER_LOGIN_ENABLED) {
+                // Viewer login controls are intentionally hidden; continue to the app.
+                LaunchedEffect(Unit) {
+                    navController.navigate(postLoginRoute()) {
+                        popUpTo(ROUTE_LOGIN) { inclusive = true }
+                    }
                 }
-            })
+            } else {
+                LoginScreen(onLoginSuccess = {
+                    navController.navigate(postLoginRoute()) {
+                        popUpTo(ROUTE_LOGIN) { inclusive = true }
+                    }
+                })
+            }
         }
 
         composable(ROUTE_MAIN_MENU) {
@@ -384,8 +432,8 @@ fun AppNavigation(
                 canSearch = featureEnabled("search.basic"),
                 canMyRole = featureEnabled("myRole.view"),
                 canDictionary = featureEnabled("dictionary.view"),
-                canEncyclopedia = featureEnabled("encyclopedia.view"),
-                canCorrections = featureEnabled("taziehCorrections.view"),
+                canEncyclopedia = (!publicViewer || VIEWER_ENCYCLOPEDIA_VISIBLE) && featureEnabled("encyclopedia.view"),
+                canCorrections = (!publicViewer || VIEWER_CORRECTIONS_VISIBLE) && featureEnabled("taziehCorrections.view"),
                 canAiResearch = featureEnabled("ai"),
                 canCalendar = featureEnabled("calendar.view"),
                 onOpenLibrary = { navController.navigate(ROUTE_FIELDS) },
