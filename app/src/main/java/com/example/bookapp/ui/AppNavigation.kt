@@ -152,13 +152,20 @@ fun AppNavigation(
     val publicViewer = BuildConfig.PUBLIC_VIEWER
     var viewerPermissions by remember(publicViewer) { mutableStateOf(if (publicViewer) ViewerAccessPolicy.getEffectivePermissions(context) else ViewerAccessPolicy.permissionLabels.keys.associateWith { true }) }
     val navController: NavHostController = rememberNavController()
+    fun routeAfterNotificationPermission() {
+        val currentVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        val shownVersion = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+            .getString("onboarding_shown_version", "")
+        val next = if (shownVersion == currentVersion) ROUTE_LOGIN else ROUTE_ONBOARDING
+        navController.navigate(next) {
+            popUpTo(ROUTE_NOTIFICATION_PERMISSION) { inclusive = true }
+        }
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) {
-        // ورود فقط پس از دریافت نتیجه صریح سیستم (اجازه یا رد) ادامه می‌یابد.
-        navController.navigate(ROUTE_LOGIN) {
-            popUpTo(ROUTE_NOTIFICATION_PERMISSION) { inclusive = true }
-        }
+        // پس از دریافت نتیجهٔ سیستم (تأیید یا رد)، مرحلهٔ بعدی اجرا می‌شود.
+        routeAfterNotificationPermission()
     }
     fun featureEnabled(key: String): Boolean {
         if (!publicViewer) return true
@@ -252,7 +259,7 @@ fun AppNavigation(
         }
     }
     val currentRoute = currentEntry?.destination?.route
-    val showGlobalNavigation = currentRoute != null && currentRoute !in setOf(ROUTE_SPLASH, ROUTE_ONBOARDING, ROUTE_LOGIN, ROUTE_MAIN_MENU)
+    val showGlobalNavigation = currentRoute != null && currentRoute !in setOf(ROUTE_SPLASH, ROUTE_NOTIFICATION_PERMISSION, ROUTE_ONBOARDING, ROUTE_LOGIN, ROUTE_MAIN_MENU)
 
     // Apply system-bar/cutout insets once at the app root so the custom global navigation row
     // and every destination remain inside the safe drawing area on Android 15/16 edge-to-edge.
@@ -321,14 +328,27 @@ fun AppNavigation(
 
         composable(ROUTE_SPLASH) {
             SplashScreen(onFinished = {
-                val currentVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-                val shownVersion = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-                    .getString("onboarding_shown_version", "")
-                val next = if (shownVersion == currentVersion) ROUTE_LOGIN else ROUTE_ONBOARDING
-                navController.navigate(next) {
+                // درخواست مجوز بلافاصله پس از پایان Splash انجام می‌شود.
+                navController.navigate(ROUTE_NOTIFICATION_PERMISSION) {
                     popUpTo(ROUTE_SPLASH) { inclusive = true }
                 }
             })
+        }
+
+        composable(ROUTE_NOTIFICATION_PERMISSION) {
+            // تا زمان پاسخ کاربر، همان تصویر و پس‌زمینهٔ Splash باقی می‌ماند.
+            SplashScreen(onFinished = {})
+            LaunchedEffect(Unit) {
+                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        context, android.Manifest.permission.POST_NOTIFICATIONS
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    routeAfterNotificationPermission()
+                } else {
+                    notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
         }
 
         composable(ROUTE_ONBOARDING) {
@@ -336,26 +356,10 @@ fun AppNavigation(
                 val currentVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
                 context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
                     .edit().putString("onboarding_shown_version", currentVersion).apply()
-                navController.navigate(ROUTE_NOTIFICATION_PERMISSION) {
+                navController.navigate(ROUTE_LOGIN) {
                     popUpTo(ROUTE_ONBOARDING) { inclusive = true }
                 }
             })
-        }
-
-        composable(ROUTE_NOTIFICATION_PERMISSION) {
-            LaunchedEffect(Unit) {
-                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
-                    androidx.core.content.ContextCompat.checkSelfPermission(
-                        context, android.Manifest.permission.POST_NOTIFICATIONS
-                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                ) {
-                    navController.navigate(ROUTE_LOGIN) {
-                        popUpTo(ROUTE_NOTIFICATION_PERMISSION) { inclusive = true }
-                    }
-                } else {
-                    notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }
         }
 
         composable(ROUTE_LOGIN) {
