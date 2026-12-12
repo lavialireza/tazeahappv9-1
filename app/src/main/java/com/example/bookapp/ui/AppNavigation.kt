@@ -76,6 +76,7 @@ private const val VIEWER_CORRECTIONS_VISIBLE = false
 
 private const val ROUTE_SPLASH = "splash"
 private const val ROUTE_ONBOARDING = "onboarding"
+private const val ROUTE_NOTIFICATION_PERMISSION = "notification_permission"
 private const val ROUTE_LOGIN = "login"
 private const val ROUTE_MAIN_MENU = "main_menu"
 private const val ROUTE_LIBRARY_HOME = "library_home"
@@ -151,6 +152,14 @@ fun AppNavigation(
     val publicViewer = BuildConfig.PUBLIC_VIEWER
     var viewerPermissions by remember(publicViewer) { mutableStateOf(if (publicViewer) ViewerAccessPolicy.getEffectivePermissions(context) else ViewerAccessPolicy.permissionLabels.keys.associateWith { true }) }
     val navController: NavHostController = rememberNavController()
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        // ورود فقط پس از دریافت نتیجه صریح سیستم (اجازه یا رد) ادامه می‌یابد.
+        navController.navigate(ROUTE_LOGIN) {
+            popUpTo(ROUTE_NOTIFICATION_PERMISSION) { inclusive = true }
+        }
+    }
     fun featureEnabled(key: String): Boolean {
         if (!publicViewer) return true
         return ViewerPermissionEngine.can(viewerPermissions, key)
@@ -312,7 +321,10 @@ fun AppNavigation(
 
         composable(ROUTE_SPLASH) {
             SplashScreen(onFinished = {
-                val next = if (Prefs.isOnboardingShown(context)) ROUTE_LOGIN else ROUTE_ONBOARDING
+                val currentVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+                val shownVersion = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+                    .getString("onboarding_shown_version", "")
+                val next = if (shownVersion == currentVersion) ROUTE_LOGIN else ROUTE_ONBOARDING
                 navController.navigate(next) {
                     popUpTo(ROUTE_SPLASH) { inclusive = true }
                 }
@@ -321,11 +333,29 @@ fun AppNavigation(
 
         composable(ROUTE_ONBOARDING) {
             OnboardingScreen(onFinished = {
-                Prefs.setOnboardingShown(context)
-                navController.navigate(ROUTE_LOGIN) {
+                val currentVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+                context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+                    .edit().putString("onboarding_shown_version", currentVersion).apply()
+                navController.navigate(ROUTE_NOTIFICATION_PERMISSION) {
                     popUpTo(ROUTE_ONBOARDING) { inclusive = true }
                 }
             })
+        }
+
+        composable(ROUTE_NOTIFICATION_PERMISSION) {
+            LaunchedEffect(Unit) {
+                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        context, android.Manifest.permission.POST_NOTIFICATIONS
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    navController.navigate(ROUTE_LOGIN) {
+                        popUpTo(ROUTE_NOTIFICATION_PERMISSION) { inclusive = true }
+                    }
+                } else {
+                    notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
         }
 
         composable(ROUTE_LOGIN) {
