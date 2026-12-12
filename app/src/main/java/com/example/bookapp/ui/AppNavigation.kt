@@ -69,6 +69,11 @@ import com.example.bookapp.data.ViewerAccessPolicy
 import com.example.bookapp.ui.screens.*
 import kotlinx.coroutines.launch
 
+// Viewer-facing features can be re-enabled later by changing these flags.
+private const val VIEWER_LOGIN_ENABLED = false
+private const val VIEWER_ENCYCLOPEDIA_VISIBLE = false
+private const val VIEWER_CORRECTIONS_VISIBLE = false
+
 private const val ROUTE_SPLASH = "splash"
 private const val ROUTE_ONBOARDING = "onboarding"
 private const val ROUTE_LOGIN = "login"
@@ -324,11 +329,20 @@ fun AppNavigation(
         }
 
         composable(ROUTE_LOGIN) {
-            LoginScreen(onLoginSuccess = {
-                navController.navigate(postLoginRoute()) {
-                    popUpTo(ROUTE_LOGIN) { inclusive = true }
+            if (publicViewer && !VIEWER_LOGIN_ENABLED) {
+                // Viewer login controls are intentionally hidden; continue to the app.
+                LaunchedEffect(Unit) {
+                    navController.navigate(postLoginRoute()) {
+                        popUpTo(ROUTE_LOGIN) { inclusive = true }
+                    }
                 }
-            })
+            } else {
+                LoginScreen(onLoginSuccess = {
+                    navController.navigate(postLoginRoute()) {
+                        popUpTo(ROUTE_LOGIN) { inclusive = true }
+                    }
+                })
+            }
         }
 
         composable(ROUTE_MAIN_MENU) {
@@ -384,8 +398,8 @@ fun AppNavigation(
                 canSearch = featureEnabled("search.basic"),
                 canMyRole = featureEnabled("myRole.view"),
                 canDictionary = featureEnabled("dictionary.view"),
-                canEncyclopedia = featureEnabled("encyclopedia.view"),
-                canCorrections = featureEnabled("taziehCorrections.view"),
+                canEncyclopedia = (!publicViewer || VIEWER_ENCYCLOPEDIA_VISIBLE) && featureEnabled("encyclopedia.view"),
+                canCorrections = (!publicViewer || VIEWER_CORRECTIONS_VISIBLE) && featureEnabled("taziehCorrections.view"),
                 canAiResearch = featureEnabled("ai"),
                 canCalendar = featureEnabled("calendar.view"),
                 onOpenLibrary = { navController.navigate(ROUTE_FIELDS) },
