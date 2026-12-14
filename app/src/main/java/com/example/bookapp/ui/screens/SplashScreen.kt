@@ -72,6 +72,12 @@ fun SplashScreen(onFinished: () -> Unit) {
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "خوش آمدید",
+                fontSize = 18.sp,
+                color = MaterialTheme.colorScheme.primary
+            )
             Spacer(Modifier.height(24.dp))
             Text(
                 "طراحی و گردآوری: مهندس علیرضا لاوی",
