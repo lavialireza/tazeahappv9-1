@@ -91,6 +91,20 @@ val hasViewerReleaseSigning = listOf(
     viewerKeyPassword
 ).all { !it.isNullOrBlank() }
 
+// Isolated QA updater signing key. It is separate from both production release keys.
+// The ordinary CI QA workflow may still fall back to the ephemeral debug key;
+// the dedicated update-test workflow supplies this stable test-only key.
+val qaUpdateStoreFilePath = signingProp("QA_UPDATE_STORE_FILE")
+val qaUpdateStorePassword = signingProp("QA_UPDATE_STORE_PASSWORD")
+val qaUpdateKeyAlias = signingProp("QA_UPDATE_KEY_ALIAS")
+val qaUpdateKeyPassword = signingProp("QA_UPDATE_KEY_PASSWORD")
+val hasQaUpdateSigning = listOf(
+    qaUpdateStoreFilePath,
+    qaUpdateStorePassword,
+    qaUpdateKeyAlias,
+    qaUpdateKeyPassword
+).all { !it.isNullOrBlank() }
+
 // کلید عمومی/خصوصی RSA برای امضای Policy دسترسی Viewer (جایگزین HMAC قدیمی).
 // کلید عمومی در هر دو Flavor امن است (فقط برای «تأیید» به کار می‌رود)؛ کلید
 // خصوصی فقط باید برای Admin تنظیم شود و هرگز نباید commit شود — به
@@ -122,6 +136,14 @@ android {
                 storePassword = signingProp("RELEASE_VIEWER_STORE_PASSWORD")
                 keyAlias = signingProp("RELEASE_VIEWER_KEY_ALIAS")
                 keyPassword = signingProp("RELEASE_VIEWER_KEY_PASSWORD")
+            }
+        }
+        if (hasQaUpdateSigning) {
+            create("qaUpdate") {
+                storeFile = file(qaUpdateStoreFilePath!!)
+                storePassword = qaUpdateStorePassword
+                keyAlias = qaUpdateKeyAlias
+                keyPassword = qaUpdateKeyPassword
             }
         }
     }
@@ -266,7 +288,13 @@ android {
             initWith(getByName("release"))
             applicationIdSuffix = ".test"
             versionNameSuffix = "-TEST"
-            signingConfig = signingConfigs.getByName("debug")
+            // Dedicated QA update builds use a stable test-only keystore when supplied.
+            // No production signing credential is reused; regular QA CI remains buildable without it.
+            signingConfig = if (hasQaUpdateSigning) {
+                signingConfigs.getByName("qaUpdate")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             manifestPlaceholders["appLabelSuffix"] = " — آزمایشی"
             manifestPlaceholders["policyAppliedPermission"] = "com.example.bookapp.test.permission.POLICY_APPLIED"
             manifestPlaceholders["policyAppliedAction"] = "com.example.bookapp.test.POLICY_APPLIED"
