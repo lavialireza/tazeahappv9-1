@@ -121,6 +121,8 @@ jobs:
           RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
         run: |
           set -euo pipefail
+          AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt -perm -111 | sort -V | tail -n1)"
+          test -x "$AAPT"
           mkdir -p ci out/qa/admin out/qa/user
           printf '%s\n' "$UPDATE_MANIFEST_PRIVATE_KEY" > ci/update-manifest-private.pem
           chmod 600 ci/update-manifest-private.pem
