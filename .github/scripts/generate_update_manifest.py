@@ -33,6 +33,8 @@ from pathlib import Path
 KNOWN_PACKAGES = {
     "com.example.bookapp": "admin",
     "com.example.bookapp.viewer": "viewer",
+    "com.example.bookapp.test": "admin",
+    "com.example.bookapp.viewer.test": "viewer",
 }
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
