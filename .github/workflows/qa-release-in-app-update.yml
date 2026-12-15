@@ -71,6 +71,8 @@ jobs:
           printf '%s' "$RELEASE_VIEWER_KEYSTORE_BASE64" | base64 --decode > ci/viewer-release.jks
           printf '%s\n' "$UPDATE_MANIFEST_PRIVATE_KEY" > ci/update-manifest-private.pem
           chmod 600 ci/*
+          echo "RELEASE_STORE_FILE=$GITHUB_WORKSPACE/ci/admin-release.jks" >> "$GITHUB_ENV"
+          echo "RELEASE_VIEWER_STORE_FILE=$GITHUB_WORKSPACE/ci/viewer-release.jks" >> "$GITHUB_ENV"
           keytool -list -keystore ci/admin-release.jks -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" >/dev/null
           keytool -list -keystore ci/viewer-release.jks -storepass "$RELEASE_VIEWER_STORE_PASSWORD" -alias "$RELEASE_VIEWER_KEY_ALIAS" >/dev/null
           DER_PUBLIC="$(openssl pkey -in ci/update-manifest-private.pem -pubout -outform DER 2>/dev/null | base64 -w0)"
