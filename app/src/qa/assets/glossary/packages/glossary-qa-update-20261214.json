@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "packageUid": "glossary-qa-update-20261214-three-terms",
+  "packageTitle": "بسته آزمایشی به‌روزرسانی — سه واژه تازه",
+  "description": "بسته افزایشی و صرفاً آزمایشی برای بررسی به‌روزرسانی درون‌برنامه‌ای Admin و Viewer؛ شامل سه مدخل واژه‌نامه.",
+  "terms": [
+    {
+      "headword": "مقتل",
+      "partOfSpeech": "اسم",
+      "pronunciation": "مَقْتَل",
+      "etymology": "",
+      "notes": "مدخل افزوده‌شده برای آزمون به‌روزرسانی QA.",
+      "spellings": [],
+      "meanings": [
+        {
+          "meaning": "روایت یا کتابی که شرح کشته‌شدن و چگونگی شهادت یک شخص یا گروه را بیان می‌کند؛ در کاربرد شیعی، معمولاً به گزارش واقعه کربلا و شهادت امام حسین و یارانش گفته می‌شود.",
+          "sourceTitle": "لغت‌نامه دهخدا",
+          "sourceAuthor": "علی‌اکبر دهخدا",
+          "sourcePage": "",
+          "sourceUrl": ""
+        }
+      ]
+    },
+    {
+      "headword": "مرثیه",
+      "partOfSpeech": "اسم",
+      "pronunciation": "مَرثیه",
+      "etymology": "",
+      "notes": "مدخل افزوده‌شده برای آزمون به‌روزرسانی QA.",
+      "spellings": [],
+      "meanings": [
+        {
+          "meaning": "شعر یا نوشته‌ای در سوگ و ستایش شخص درگذشته؛ اثری که اندوه و یادبود او را بیان می‌کند.",
+          "sourceTitle": "لغت‌نامه دهخدا",
+          "sourceAuthor": "علی‌اکبر دهخدا",
+          "sourcePage": "",
+          "sourceUrl": ""
+        }
+      ]
+    },
+    {
+      "headword": "شبیه‌خوان",
+      "partOfSpeech": "اسم",
+      "pronunciation": "شَبیه‌خوان",
+      "etymology": "",
+      "notes": "مدخل افزوده‌شده برای آزمون به‌روزرسانی QA.",
+      "spellings": [
+        "شبیه خوان"
+      ],
+      "meanings": [
+        {
+          "meaning": "هنرمند و اجراکننده‌ای که در نمایش تعزیه، نقش یکی از شخصیت‌های واقعه را بر عهده می‌گیرد و گفتار و کردار آن شخصیت را بازمی‌نمایاند.",
+          "sourceTitle": "اصطلاح رایج در هنر تعزیه",
+          "sourceAuthor": "",
+          "sourcePage": "",
+          "sourceUrl": ""
+        }
+      ]
+    }
+  ]
+}
