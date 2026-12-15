@@ -94,10 +94,10 @@ jobs:
           UPDATES_REPO: ${{ vars.UPDATES_REPO }}
           UPDATE_BASE_URL_ADMIN: ${{ vars.UPDATE_BASE_URL_ADMIN }}
           UPDATE_BASE_URL_VIEWER: ${{ vars.UPDATE_BASE_URL_VIEWER }}
-          RELEASE_VIEWER_KEYSTORE_BASE64: ${{ secrets.RELEASE_VIEWER_KEYSTORE_BASE64 }}
-          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.RELEASE_VIEWER_STORE_PASSWORD }}
-          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_VIEWER_KEY_ALIAS }}
-          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_VIEWER_KEY_PASSWORD }}
+          RELEASE_VIEWER_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
           UPDATE_MANIFEST_PRIVATE_KEY: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY }}
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
@@ -136,9 +136,9 @@ jobs:
             test -s ci/release-viewer-signing.jks
             keytool -list -keystore ci/release-viewer-signing.jks -storepass "$RELEASE_VIEWER_STORE_PASSWORD" -alias "$RELEASE_VIEWER_KEY_ALIAS" >/dev/null
             # Keep Viewer signing credentials scoped to the build step below.
-            echo "Separate Viewer signing key detected — Admin and Viewer will be signed with different keys."
+            echo "Shared release signing key detected — Admin and Viewer will be signed with the same official certificate."
           else
-            echo "ERROR: RELEASE_VIEWER_KEYSTORE_BASE64 is required. Admin and Viewer must use independent release keys." >&2
+            echo "ERROR: the shared release keystore must be configured for both Admin and Viewer." >&2
             exit 1
           fi
         env:
@@ -146,10 +146,10 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          RELEASE_VIEWER_KEYSTORE_BASE64: ${{ secrets.RELEASE_VIEWER_KEYSTORE_BASE64 }}
-          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.RELEASE_VIEWER_STORE_PASSWORD }}
-          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_VIEWER_KEY_ALIAS }}
-          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_VIEWER_KEY_PASSWORD }}
+          RELEASE_VIEWER_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
 
       - name: Validate independent update-manifest signing keys
         shell: bash
@@ -209,9 +209,9 @@ jobs:
       - name: Build Viewer Release APK
         env:
           RELEASE_VIEWER_STORE_FILE: ${{ github.workspace }}/ci/release-viewer-signing.jks
-          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.RELEASE_VIEWER_STORE_PASSWORD }}
-          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_VIEWER_KEY_ALIAS }}
-          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_VIEWER_KEY_PASSWORD }}
+          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
           UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
           UPDATE_BASE_URL_VIEWER: ${{ vars.UPDATE_BASE_URL_VIEWER }}
@@ -246,11 +246,11 @@ jobs:
           ADMIN_CERT="$("$APKSIGNER" verify --print-certs "$ADMIN_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
           VIEWER_CERT="$("$APKSIGNER" verify --print-certs "$VIEWER_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
           test -n "$ADMIN_CERT" && test -n "$VIEWER_CERT"
-          if [ "$ADMIN_CERT" = "$VIEWER_CERT" ]; then
-            echo "ERROR: Admin and Viewer have the same signing certificate." >&2
+          if [ "$ADMIN_CERT" != "$VIEWER_CERT" ]; then
+            echo "ERROR: Admin and Viewer must use the same shared official signing certificate." >&2
             exit 1
           fi
-          echo "Admin and Viewer APK signatures verified; certificates are independent."
+          echo "Admin and Viewer APK signatures verified with the shared official certificate."
 
       - name: Locate aapt
         id: aapt
