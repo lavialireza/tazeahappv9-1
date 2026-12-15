@@ -134,12 +134,15 @@ jobs:
           echo "QA_RELEASE_VERSION_CODE=$QA_RELEASE_VERSION_CODE" >> "$GITHUB_ENV"
           echo "QA_RELEASE_ROOT=$QA_RELEASE_ROOT" >> "$GITHUB_ENV"
 
-      - name: Verify package IDs, APK signatures, and independent certificates
+      - name: Verify package IDs, APK signatures, and upgrade compatibility
         shell: bash
+        env:
+          UPDATE_BASE_URL_ADMIN: ${{ vars.UPDATE_BASE_URL_ADMIN }}
+          UPDATE_BASE_URL_VIEWER: ${{ vars.UPDATE_BASE_URL_VIEWER }}
         run: |
           set -euo pipefail
           AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt -perm -111 | sort -V | tail -n1)"
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner -perm -111 | sort -V | tail -n1)"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n1)"
           ADMIN_APK="app/build/outputs/apk/admin/release/app-admin-release.apk"
           VIEWER_APK="app/build/outputs/apk/viewer/release/app-viewer-release.apk"
           test -x "$AAPT" && test -x "$APKSIGNER"
@@ -155,7 +158,25 @@ jobs:
             echo "::error::گواهی امضای Admin و Viewer باید مستقل باشد."
             exit 1
           }
-          echo "Both official package IDs and separate Release signatures verified."
+          # Compare against the APKs currently served in the official channel.
+          # This prevents publishing a QA baseline that cannot update an existing official install.
+          mkdir -p ci/current
+          curl --fail --location --silent --show-error "${UPDATE_BASE_URL_ADMIN%/}/app-admin-release.apk" -o ci/current/admin.apk
+          curl --fail --location --silent --show-error "${UPDATE_BASE_URL_VIEWER%/}/app-viewer-release.apk" -o ci/current/viewer.apk
+          "$APKSIGNER" verify ci/current/admin.apk
+          "$APKSIGNER" verify ci/current/viewer.apk
+          CURRENT_ADMIN_CERT="$("$APKSIGNER" verify --print-certs ci/current/admin.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
+          CURRENT_VIEWER_CERT="$("$APKSIGNER" verify --print-certs ci/current/viewer.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
+          test "$ADMIN_CERT" = "$CURRENT_ADMIN_CERT" || {
+            echo "::error::کلید امضای Admin با APK فعلی کانال اصلی یکسان نیست؛ امکان به‌روزرسانی نصب فعلی تضمین نمی‌شود."
+            exit 1
+          }
+          test "$VIEWER_CERT" = "$CURRENT_VIEWER_CERT" || {
+            echo "::error::کلید امضای Viewer با APK فعلی کانال اصلی یکسان نیست؛ امکان به‌روزرسانی نصب فعلی تضمین نمی‌شود."
+            exit 1
+          }
+          rm -rf ci/current
+          echo "Both official package IDs, independent signatures, and upgrade compatibility verified."
 
       - name: Generate signed manifests only for the QA Release channel
         shell: bash
