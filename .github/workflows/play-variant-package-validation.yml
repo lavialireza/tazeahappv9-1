@@ -74,10 +74,12 @@ jobs:
           RELEASE_VIEWER_KEY_PASSWORD: ci-only-password
         run: |
           set -euo pipefail
+          # Both variants export Room schemas into the same module directory.
+          # Serialize Gradle tasks to prevent concurrent KSP schema writes/reads.
           gradle \
             :app:assembleAdminPlayRelease \
             :app:assembleViewerPlayRelease \
-            --stacktrace --warning-mode all
+            --max-workers=1 --stacktrace --warning-mode all
 
       - name: Verify Play APK package IDs and permissions
         shell: bash
