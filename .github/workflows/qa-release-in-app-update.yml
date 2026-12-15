@@ -1,0 +1,283 @@
+name: Build and publish isolated Release update channel
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_notes:
+        description: "یادداشت نسخه آزمایشی Release (هر خط یک مورد)"
+        required: false
+        default: "آزمایش به‌روزرسانی درون‌برنامه‌ای نسخه Release"
+permissions:
+  contents: read
+
+concurrency:
+  group: tazieh-qa-release-update
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    steps:
+      - name: Confirm protected source branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main" || {
+            echo "::error::این آزمایش فقط از main اجرا می‌شود."
+            exit 1
+          }
+
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate Release QA configuration
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          RELEASE_VIEWER_KEYSTORE_BASE64: ${{ secrets.RELEASE_VIEWER_KEYSTORE_BASE64 }}
+          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.RELEASE_VIEWER_STORE_PASSWORD }}
+          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_VIEWER_KEY_ALIAS }}
+          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_VIEWER_KEY_PASSWORD }}
+          ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
+          UPDATE_MANIFEST_PRIVATE_KEY: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY }}
+          POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
+          UPDATES_REPO: ${{ vars.UPDATES_REPO }}
+          UPDATE_BASE_URL_ADMIN: ${{ vars.UPDATE_BASE_URL_ADMIN }}
+          UPDATE_BASE_URL_VIEWER: ${{ vars.UPDATE_BASE_URL_VIEWER }}
+          UPDATES_REPO_TOKEN: ${{ secrets.UPDATES_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for name in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD RELEASE_VIEWER_KEYSTORE_BASE64 RELEASE_VIEWER_STORE_PASSWORD RELEASE_VIEWER_KEY_ALIAS RELEASE_VIEWER_KEY_PASSWORD ADMIN_POLICY_PRIVATE_KEY UPDATE_MANIFEST_PRIVATE_KEY POLICY_PUBLIC_KEY UPDATE_MANIFEST_PUBLIC_KEY UPDATES_REPO UPDATE_BASE_URL_ADMIN UPDATE_BASE_URL_VIEWER UPDATES_REPO_TOKEN; do
+            [ -n "${!name:-}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::تنظیمات لازم موجود نیستند:$missing"
+            exit 1
+          fi
+          [[ "$UPDATE_BASE_URL_ADMIN" == https://* && "$UPDATE_BASE_URL_VIEWER" == https://* ]] || {
+            echo "::error::آدرس‌های کانال اصلی باید HTTPS باشند."
+            exit 1
+          }
+          [[ "$UPDATES_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || {
+            echo "::error::UPDATES_REPO باید به شکل owner/repository باشد."
+            exit 1
+          }
+          mkdir -p ci
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > ci/admin-release.jks
+          printf '%s' "$RELEASE_VIEWER_KEYSTORE_BASE64" | base64 --decode > ci/viewer-release.jks
+          printf '%s\n' "$UPDATE_MANIFEST_PRIVATE_KEY" > ci/update-manifest-private.pem
+          chmod 600 ci/*
+          echo "RELEASE_STORE_FILE=$GITHUB_WORKSPACE/ci/admin-release.jks" >> "$GITHUB_ENV"
+          echo "RELEASE_VIEWER_STORE_FILE=$GITHUB_WORKSPACE/ci/viewer-release.jks" >> "$GITHUB_ENV"
+          keytool -list -keystore ci/admin-release.jks -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" >/dev/null
+          keytool -list -keystore ci/viewer-release.jks -storepass "$RELEASE_VIEWER_STORE_PASSWORD" -alias "$RELEASE_VIEWER_KEY_ALIAS" >/dev/null
+          DER_PUBLIC="$(openssl pkey -in ci/update-manifest-private.pem -pubout -outform DER 2>/dev/null | base64 -w0)"
+          EXPECTED_PUBLIC="$(printf '%s' "$UPDATE_MANIFEST_PUBLIC_KEY" | tr -d '\r\n ')"
+          test "$DER_PUBLIC" = "$EXPECTED_PUBLIC" || {
+            echo "::error::کلید خصوصی و عمومی امضای Manifest همخوان نیستند."
+            exit 1
+          }
+          printf '%s' "$ADMIN_POLICY_PRIVATE_KEY" | tr -d '\r\n ' | base64 --decode > ci/policy-private.der
+          POLICY_DER_PUBLIC="$(openssl pkey -inform DER -in ci/policy-private.der -pubout -outform DER 2>/dev/null | base64 -w0)"
+          EXPECTED_POLICY_PUBLIC="$(printf '%s' "$POLICY_PUBLIC_KEY" | tr -d '\r\n ')"
+          test "$POLICY_DER_PUBLIC" = "$EXPECTED_POLICY_PUBLIC" || {
+            echo "::error::کلیدهای Policy با هم مطابقت ندارند."
+            exit 1
+          }
+          echo "Release signing credentials and public/private key pairs validated."
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install Android 16 SDK and build tools
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Build signed Admin and Viewer Release APKs for isolated QA
+        shell: bash
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.RELEASE_VIEWER_STORE_PASSWORD }}
+          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_VIEWER_KEY_ALIAS }}
+          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_VIEWER_KEY_PASSWORD }}
+          POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
+          ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
+          UPDATES_REPO: ${{ vars.UPDATES_REPO }}
+        run: |
+          set -euo pipefail
+          QA_RELEASE_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))
+          QA_RELEASE_ROOT="https://raw.githubusercontent.com/${UPDATES_REPO}/main/qa-release"
+          gradle :app:assembleAdminRelease :app:assembleViewerRelease \
+            -PreleaseNumber="$QA_RELEASE_VERSION_CODE" \
+            -PUPDATE_SERVER_ADMIN_URLS="$QA_RELEASE_ROOT/admin" \
+            -PUPDATE_SERVER_VIEWER_URLS="$QA_RELEASE_ROOT/user" \
+            --max-workers=1 --stacktrace --warning-mode all
+          echo "QA_RELEASE_VERSION_CODE=$QA_RELEASE_VERSION_CODE" >> "$GITHUB_ENV"
+          echo "QA_RELEASE_ROOT=$QA_RELEASE_ROOT" >> "$GITHUB_ENV"
+
+      - name: Verify package IDs, APK signatures, and upgrade compatibility
+        shell: bash
+        env:
+          UPDATE_BASE_URL_ADMIN: ${{ vars.UPDATE_BASE_URL_ADMIN }}
+          UPDATE_BASE_URL_VIEWER: ${{ vars.UPDATE_BASE_URL_VIEWER }}
+        run: |
+          set -euo pipefail
+          AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt -perm -111 | sort -V | tail -n1)"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n1)"
+          ADMIN_APK="app/build/outputs/apk/admin/release/app-admin-release.apk"
+          VIEWER_APK="app/build/outputs/apk/viewer/release/app-viewer-release.apk"
+          test -x "$AAPT" && test -x "$APKSIGNER"
+          test -s "$ADMIN_APK" && test -s "$VIEWER_APK"
+          "$AAPT" dump badging "$ADMIN_APK" | grep -F "package: name='com.example.bookapp'"
+          "$AAPT" dump badging "$VIEWER_APK" | grep -F "package: name='com.example.bookapp.viewer'"
+          "$APKSIGNER" verify --verbose "$ADMIN_APK"
+          "$APKSIGNER" verify --verbose "$VIEWER_APK"
+          ADMIN_CERT="$("$APKSIGNER" verify --print-certs "$ADMIN_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
+          VIEWER_CERT="$("$APKSIGNER" verify --print-certs "$VIEWER_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
+          test -n "$ADMIN_CERT" && test -n "$VIEWER_CERT"
+          test "$ADMIN_CERT" != "$VIEWER_CERT" || {
+            echo "::error::گواهی امضای Admin و Viewer باید مستقل باشد."
+            exit 1
+          }
+          # Compare against the APKs currently served in the official channel.
+          # This prevents publishing a QA baseline that cannot update an existing official install.
+          mkdir -p ci/current
+          curl --fail --location --silent --show-error "${UPDATE_BASE_URL_ADMIN%/}/app-admin-release.apk" -o ci/current/admin.apk
+          curl --fail --location --silent --show-error "${UPDATE_BASE_URL_VIEWER%/}/app-viewer-release.apk" -o ci/current/viewer.apk
+          "$APKSIGNER" verify ci/current/admin.apk
+          "$APKSIGNER" verify ci/current/viewer.apk
+          CURRENT_ADMIN_CERT="$("$APKSIGNER" verify --print-certs ci/current/admin.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
+          CURRENT_VIEWER_CERT="$("$APKSIGNER" verify --print-certs ci/current/viewer.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
+          test "$ADMIN_CERT" = "$CURRENT_ADMIN_CERT" || {
+            echo "::error::کلید امضای Admin با APK فعلی کانال اصلی یکسان نیست؛ امکان به‌روزرسانی نصب فعلی تضمین نمی‌شود."
+            exit 1
+          }
+          test "$VIEWER_CERT" = "$CURRENT_VIEWER_CERT" || {
+            echo "::error::کلید امضای Viewer با APK فعلی کانال اصلی یکسان نیست؛ امکان به‌روزرسانی نصب فعلی تضمین نمی‌شود."
+            exit 1
+          }
+          rm -rf ci/current
+          echo "Both official package IDs, independent signatures, and upgrade compatibility verified."
+
+      - name: Generate signed manifests only for the QA Release channel
+        shell: bash
+        env:
+          UPDATE_MANIFEST_PRIVATE_KEY: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY }}
+          UPDATES_REPO: ${{ vars.UPDATES_REPO }}
+          RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
+        run: |
+          set -euo pipefail
+          AAPT="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name aapt -perm -111 | sort -V | tail -n1)"
+          QA_RELEASE_ROOT="https://raw.githubusercontent.com/${UPDATES_REPO}/main/qa-release"
+          mkdir -p out/qa-release/admin out/qa-release/user
+          printf '%s\n' "$UPDATE_MANIFEST_PRIVATE_KEY" > ci/update-manifest-private.pem
+          chmod 600 ci/update-manifest-private.pem
+          process_apk() {
+            local apk="$1" outdir="$2" base_url="$3"
+            local badging package version_code version_name sha apk_name
+            badging="$("$AAPT" dump badging "$apk")"
+            package="$(printf '%s\n' "$badging" | grep -oE "package: name='[^']+'" | sed "s/package: name='//;s/'//")"
+            version_code="$(printf '%s\n' "$badging" | grep -oE "versionCode='[0-9]+'" | head -n1 | sed "s/versionCode='//;s/'//")"
+            version_name="$(printf '%s\n' "$badging" | grep -oE "versionName='[^']*'" | head -n1 | sed "s/versionName='//;s/'//")"
+            sha="$(sha256sum "$apk" | cut -d' ' -f1)"
+            apk_name="$(basename "$apk")"
+            cp "$apk" "$outdir/$apk_name"
+            python3 .github/scripts/generate_update_manifest.py \
+              --package "$package" \
+              --version-code "$version_code" \
+              --version-name "$version_name" \
+              --apk-url "${base_url%/}/$apk_name" \
+              --sha256 "$sha" \
+              --force-update false \
+              --min-supported-version 0 \
+              --release-notes "${RELEASE_NOTES:-}" \
+              --output "$outdir/update.json" \
+              --signing-key ci/update-manifest-private.pem
+          }
+          process_apk app/build/outputs/apk/admin/release/app-admin-release.apk out/qa-release/admin "$QA_RELEASE_ROOT/admin"
+          process_apk app/build/outputs/apk/viewer/release/app-viewer-release.apk out/qa-release/user "$QA_RELEASE_ROOT/user"
+          echo "Generated isolated QA Release manifests for versionCode=$QA_RELEASE_VERSION_CODE"
+
+      - name: Remove private signing material
+        if: always()
+        shell: bash
+        run: |
+          rm -f ci/admin-release.jks ci/viewer-release.jks ci/update-manifest-private.pem ci/policy-private.der
+          rmdir ci 2>/dev/null || true
+
+      - name: Publish only qa-release/admin and qa-release/user
+        shell: bash
+        env:
+          UPDATES_REPO: ${{ vars.UPDATES_REPO }}
+          UPDATES_REPO_TOKEN: ${{ secrets.UPDATES_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p updates-repo
+          git clone "https://x-access-token:${UPDATES_REPO_TOKEN}@github.com/${UPDATES_REPO}.git" updates-repo
+          cd updates-repo
+          git checkout main
+          mkdir -p qa-release/admin qa-release/user
+          cp ../out/qa-release/admin/*.apk qa-release/admin/
+          cp ../out/qa-release/admin/update.json qa-release/admin/update.json
+          cp ../out/qa-release/user/*.apk qa-release/user/
+          cp ../out/qa-release/user/update.json qa-release/user/update.json
+          git config user.name "tazieh-qa-release-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add qa-release/admin qa-release/user
+          if git diff --cached --quiet; then
+            echo "::error::هیچ تغییر جدیدی برای انتشار آزمایشی وجود ندارد."
+            exit 1
+          fi
+          unexpected="$(git diff --cached --name-only | grep -Ev '^qa-release/(admin|user)/' || true)"
+          test -z "$unexpected" || {
+            echo "::error::تغییر خارج از مسیر QA Release شناسایی شد: $unexpected"
+            exit 1
+          }
+          git commit -m "Publish isolated QA Release build ${QA_RELEASE_VERSION_CODE}"
+          git push origin HEAD:main
+
+      - name: Upload signed Release APKs as QA artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tazieh-qa-release-apks-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            app/build/outputs/apk/admin/release/app-admin-release.apk
+            app/build/outputs/apk/viewer/release/app-viewer-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tazieh-qa-release-reports
+          path: |
+            **/build/reports/**
+            **/build/outputs/logs/**
+          if-no-files-found: ignore
+          retention-days: 7
