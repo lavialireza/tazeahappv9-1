@@ -42,10 +42,10 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          RELEASE_VIEWER_KEYSTORE_BASE64: ${{ secrets.RELEASE_VIEWER_KEYSTORE_BASE64 }}
-          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.RELEASE_VIEWER_STORE_PASSWORD }}
-          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_VIEWER_KEY_ALIAS }}
-          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_VIEWER_KEY_PASSWORD }}
+          RELEASE_VIEWER_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
           UPDATE_MANIFEST_PRIVATE_KEY: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY }}
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
@@ -121,9 +121,9 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.RELEASE_VIEWER_STORE_PASSWORD }}
-          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_VIEWER_KEY_ALIAS }}
-          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_VIEWER_KEY_PASSWORD }}
+          RELEASE_VIEWER_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_VIEWER_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
           ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
           UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
@@ -178,8 +178,8 @@ jobs:
           echo "CURRENT_ADMIN_CERT_SHA256=$CURRENT_ADMIN_CERT"
           echo "CURRENT_VIEWER_CERT_SHA256=$CURRENT_VIEWER_CERT"
           echo "::endgroup::"
-          test "$ADMIN_CERT" != "$VIEWER_CERT" || {
-            echo "::error::گواهی امضای Admin و Viewer باید مستقل باشد."
+          test "$ADMIN_CERT" = "$VIEWER_CERT" || {
+            echo "::error::گواهی‌های Admin و Viewer باید از کلید مشترک رسمی باشند."
             exit 1
           }
           test "$ADMIN_CERT" = "$CURRENT_ADMIN_CERT" || {
@@ -191,7 +191,7 @@ jobs:
             exit 1
           }
           rm -rf ci/current
-          echo "Both official package IDs, independent signatures, and upgrade compatibility verified."
+          echo "Both official package IDs use the shared signing certificate and match their current official APKs."
 
       - name: Generate signed manifests only for the QA Release channel
         shell: bash
