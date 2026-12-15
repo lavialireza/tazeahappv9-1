@@ -64,6 +64,10 @@ jobs:
             echo "::error::تنظیمات لازم موجود نیستند:$missing"
             exit 1
           fi
+          [[ "$UPDATE_BASE_URL_ADMIN" == https://* && "$UPDATE_BASE_URL_VIEWER" == https://* ]] || {
+            echo "::error::آدرس‌های کانال اصلی باید HTTPS باشند."
+            exit 1
+          }
           [[ "$UPDATES_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || {
             echo "::error::UPDATES_REPO باید به شکل owner/repository باشد."
             exit 1
