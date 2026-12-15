@@ -51,6 +51,8 @@ jobs:
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
           UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
           UPDATES_REPO: ${{ vars.UPDATES_REPO }}
+          UPDATE_BASE_URL_ADMIN: ${{ vars.UPDATE_BASE_URL_ADMIN }}
+          UPDATE_BASE_URL_VIEWER: ${{ vars.UPDATE_BASE_URL_VIEWER }}
           UPDATES_REPO_TOKEN: ${{ secrets.UPDATES_REPO_TOKEN }}
         run: |
           set -euo pipefail
