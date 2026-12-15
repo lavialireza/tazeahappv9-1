@@ -229,8 +229,11 @@ jobs:
           rm -f ci/release-signing.jks ci/release-viewer-signing.jks ci/update-manifest-private.pem ci/policy-private.der
           rmdir ci 2>/dev/null || true
 
-      - name: Verify Release APKs exist and are actually signed (not debug)
+      - name: Verify Release APKs exist, share the official certificate, and support in-place updates
         shell: bash
+        env:
+          UPDATE_BASE_URL_ADMIN: ${{ vars.UPDATE_BASE_URL_ADMIN }}
+          UPDATE_BASE_URL_VIEWER: ${{ vars.UPDATE_BASE_URL_VIEWER }}
         run: |
           set -euo pipefail
           ADMIN_APK="app/build/outputs/apk/admin/release/app-admin-release.apk"
@@ -246,11 +249,43 @@ jobs:
           ADMIN_CERT="$("$APKSIGNER" verify --print-certs "$ADMIN_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
           VIEWER_CERT="$("$APKSIGNER" verify --print-certs "$VIEWER_APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
           test -n "$ADMIN_CERT" && test -n "$VIEWER_CERT"
+          echo "::group::New Release certificate fingerprints (public SHA-256 only)"
+          echo "NEW_ADMIN_CERT_SHA256=$ADMIN_CERT"
+          echo "NEW_VIEWER_CERT_SHA256=$VIEWER_CERT"
+          echo "::endgroup::"
           if [ "$ADMIN_CERT" != "$VIEWER_CERT" ]; then
-            echo "ERROR: Admin and Viewer must use the same shared official signing certificate." >&2
+            echo "::error::Admin and Viewer must use the same shared official signing certificate."
             exit 1
           fi
-          echo "Admin and Viewer APK signatures verified with the shared official certificate."
+
+          # Compare each new APK against its corresponding currently published official APK.
+          # A mismatch stops the workflow before manifests are generated or anything is published.
+          [[ "$UPDATE_BASE_URL_ADMIN" == https://* && "$UPDATE_BASE_URL_VIEWER" == https://* ]] || {
+            echo "::error::Official update channel URLs must both use HTTPS."
+            exit 1
+          }
+          mkdir -p ci/current
+          curl --fail --location --silent --show-error "${UPDATE_BASE_URL_ADMIN%/}/app-admin-release.apk" -o ci/current/admin.apk
+          curl --fail --location --silent --show-error "${UPDATE_BASE_URL_VIEWER%/}/app-viewer-release.apk" -o ci/current/viewer.apk
+          "$APKSIGNER" verify ci/current/admin.apk
+          "$APKSIGNER" verify ci/current/viewer.apk
+          CURRENT_ADMIN_CERT="$("$APKSIGNER" verify --print-certs ci/current/admin.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
+          CURRENT_VIEWER_CERT="$("$APKSIGNER" verify --print-certs ci/current/viewer.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -n1)"
+          test -n "$CURRENT_ADMIN_CERT" && test -n "$CURRENT_VIEWER_CERT"
+          echo "::group::Current official-channel certificate fingerprints (public SHA-256 only)"
+          echo "CURRENT_ADMIN_CERT_SHA256=$CURRENT_ADMIN_CERT"
+          echo "CURRENT_VIEWER_CERT_SHA256=$CURRENT_VIEWER_CERT"
+          echo "::endgroup::"
+          test "$ADMIN_CERT" = "$CURRENT_ADMIN_CERT" || {
+            echo "::error::New Admin signing certificate differs from the currently published official Admin APK; in-place update compatibility is not guaranteed."
+            exit 1
+          }
+          test "$VIEWER_CERT" = "$CURRENT_VIEWER_CERT" || {
+            echo "::error::New Viewer signing certificate differs from the currently published official Viewer APK; in-place update compatibility is not guaranteed."
+            exit 1
+          }
+          rm -rf ci/current
+          echo "Both new Release APKs use the shared certificate and match their respective current official APKs."
 
       - name: Locate aapt
         id: aapt
