@@ -78,7 +78,7 @@ jobs:
           # Serialize Gradle tasks to prevent concurrent KSP schema writes/reads.
           gradle \
             :app:assembleAdminPlayRelease \
-            :app:assembleViewerPlayRelease \
+            :app:assembleViewerPlayRelease -PviewerReleaseUsesDedicatedSigning=true \
             --max-workers=1 --stacktrace --warning-mode all
 
       - name: Verify Play APK package IDs and permissions
