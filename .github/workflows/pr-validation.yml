@@ -93,8 +93,13 @@ jobs:
           done
           echo "Google Play variants disable the external APK updater and install permission."
 
-      - name: Run Admin and Viewer QA unit tests
-        run: gradle :app:testAdminQaUnitTest :app:testViewerQaUnitTest --stacktrace --warning-mode all
+      - name: Run Admin QA unit tests
+        run: gradle :app:testAdminQaUnitTest --stacktrace --warning-mode all
+
+      # Room writes both variants' schemas to the same directory. Run Viewer only
+      # after Admin's KSP task has finished to prevent concurrent schema writes.
+      - name: Run Viewer QA unit tests
+        run: gradle :app:testViewerQaUnitTest --stacktrace --warning-mode all
 
       # Keep the five-entry test glossary package in QA APKs only, never in Release assets.
       - name: Verify test glossary package is QA-only
