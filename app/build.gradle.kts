@@ -23,7 +23,8 @@ run {
     }
 }
 fun signingProp(key: String): String? =
-    (System.getenv(key) ?: localProps.getProperty(key))?.takeIf { it.isNotBlank() }
+    System.getenv(key)?.takeIf { it.isNotBlank() }
+        ?: localProps.getProperty(key)?.takeIf { it.isNotBlank() }
 
 // آدرس(های) سرور بروزرسانی برای هر نسخه جداست و بدون تغییر کد Kotlin قابل تغییر است.
 // می‌توانید چند آدرس پشتیبان با کاما جدا از هم بدهید (اولین آدرسی که در گوشی کاربر
