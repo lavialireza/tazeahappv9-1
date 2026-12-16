@@ -128,30 +128,20 @@ jobs:
 
           echo "SUCCESS: Test glossary package is present in both QA variants and absent from both Release variants."
 
-      # Prove that every individual missing credential blocks official Release builds.
-      # Dummy values are used only in this isolated, secret-free validation job.
+      # Prove that both official APK flavors fail closed without signing credentials.
+      # Viewer defaults to the shared Admin credentials; a complete Viewer override remains supported.
       - name: Verify Admin and Viewer Release signing guards reject incomplete credentials
         shell: bash
         run: |
           set -euo pipefail
 
-          verify_missing_credential() {
+          verify_missing_shared_credential() {
             local flavor="$1"
             local missing_key="$2"
-            local task
-            local log_file
-            local -a keys
+            local task=":app:assemble${flavor}Release"
+            local log_file="${flavor,,}-release-missing-${missing_key}.log"
+            local -a keys=(RELEASE_STORE_FILE RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD)
             local -a signing_env=()
-
-            if [[ "$flavor" == "Admin" ]]; then
-              task=":app:assembleAdminRelease"
-              log_file="admin-release-missing-${missing_key}.log"
-              keys=(RELEASE_STORE_FILE RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD)
-            else
-              task=":app:assembleViewerRelease"
-              log_file="viewer-release-missing-${missing_key}.log"
-              keys=(RELEASE_VIEWER_STORE_FILE RELEASE_VIEWER_STORE_PASSWORD RELEASE_VIEWER_KEY_ALIAS RELEASE_VIEWER_KEY_PASSWORD)
-            fi
 
             for key in "${keys[@]}"; do
               if [[ "$key" != "$missing_key" ]]; then
@@ -160,25 +150,30 @@ jobs:
             done
 
             if env "${signing_env[@]}" gradle "$task" --stacktrace > "$log_file" 2>&1; then
-              echo "ERROR: $flavor Release unexpectedly succeeded with $missing_key missing."
+              echo "ERROR: $flavor Release unexpectedly succeeded with shared credential $missing_key missing."
               cat "$log_file"
               exit 1
             fi
-
-            if ! grep -F "Missing: $missing_key" "$log_file"; then
+            if ! grep -F "$missing_key" "$log_file"; then
               echo "ERROR: $flavor Release failed for an unexpected reason when $missing_key was missing."
               cat "$log_file"
               exit 1
             fi
           }
 
-          for key in RELEASE_STORE_FILE RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
-            verify_missing_credential "Admin" "$key"
+          for flavor in Admin Viewer; do
+            for key in RELEASE_STORE_FILE RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+              verify_missing_shared_credential "$flavor" "$key"
+            done
           done
 
-          for key in RELEASE_VIEWER_STORE_FILE RELEASE_VIEWER_STORE_PASSWORD RELEASE_VIEWER_KEY_ALIAS RELEASE_VIEWER_KEY_PASSWORD; do
-            verify_missing_credential "Viewer" "$key"
-          done
+          # A partial explicit Viewer override must fail rather than mix credentials.
+          if env RELEASE_STORE_FILE=dummy RELEASE_STORE_PASSWORD=dummy RELEASE_KEY_ALIAS=dummy RELEASE_KEY_PASSWORD=dummy RELEASE_VIEWER_STORE_FILE=dummy gradle :app:assembleViewerRelease --stacktrace > viewer-release-partial-override.log 2>&1; then
+            echo "ERROR: Viewer Release unexpectedly accepted a partial Viewer signing override."
+            cat viewer-release-partial-override.log
+            exit 1
+          fi
+          grep -F "Viewer signing override is incomplete" viewer-release-partial-override.log
 
       # Complete dummy credentials with a nonexistent keystore must also fail closed.
       - name: Verify Admin and Viewer Release signing guards reject missing keystore files

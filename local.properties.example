@@ -11,11 +11,15 @@ RELEASE_STORE_PASSWORD=your-store-password
 RELEASE_KEY_ALIAS=taziehapp
 RELEASE_KEY_PASSWORD=your-key-password
 
-# الزامی برای Release Viewer: keystore مستقل و متفاوت از Admin
-RELEASE_VIEWER_STORE_FILE=/absolute/path/to/release-viewer.keystore
-RELEASE_VIEWER_STORE_PASSWORD=your-viewer-store-password
-RELEASE_VIEWER_KEY_ALIAS=taziehappviewer
-RELEASE_VIEWER_KEY_PASSWORD=your-viewer-key-password
+# به‌طور پیش‌فرض Viewer نیز از همین چهار مقدار مشترک Admin استفاده می‌کند.
+# برای ساخت عادی Admin و Viewer، RELEASE_VIEWER_* را تعریف نکنید.
+#
+# فقط اگر یک گردش‌کار خاص فروشگاهی عمداً به کلید جداگانه Viewer نیاز دارد،
+# هر چهار مقدار زیر را با هم تعریف کنید؛ وارد کردن بخشی از آن‌ها مجاز نیست.
+# RELEASE_VIEWER_STORE_FILE=/absolute/path/to/viewer-store-upload.keystore
+# RELEASE_VIEWER_STORE_PASSWORD=your-viewer-store-password
+# RELEASE_VIEWER_KEY_ALIAS=your-viewer-key-alias
+# RELEASE_VIEWER_KEY_PASSWORD=your-viewer-key-password
 
 # --------------------------------------------------------------------------
 # کلید امضای Policy دسترسی Viewer (RSA — جایگزین HMAC قدیمی).
