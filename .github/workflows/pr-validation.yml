@@ -143,15 +143,17 @@ jobs:
             local -a keys
             local -a signing_env=()
 
-            if [[ "$flavor" == "Admin" ]]; then
-              task=":app:assembleAdminRelease"
-              log_file="admin-release-missing-${missing_key}.log"
+            local mode="${3:-shared}"
+            local -a task_args=()
+            if [[ "$flavor" == "Admin" || "$mode" == "shared" ]]; then
+              task=":app:assemble${flavor}Release"
               keys=(RELEASE_STORE_FILE RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD)
             else
               task=":app:assembleViewerRelease"
-              log_file="viewer-release-missing-${missing_key}.log"
+              task_args+=("-PviewerReleaseUsesDedicatedSigning=true")
               keys=(RELEASE_VIEWER_STORE_FILE RELEASE_VIEWER_STORE_PASSWORD RELEASE_VIEWER_KEY_ALIAS RELEASE_VIEWER_KEY_PASSWORD)
             fi
+            log_file="${flavor,,}-release-${mode}-missing-${missing_key}.log"
 
             for key in "${keys[@]}"; do
               if [[ "$key" != "$missing_key" ]]; then
@@ -159,7 +161,7 @@ jobs:
               fi
             done
 
-            if env "${signing_env[@]}" gradle "$task" --stacktrace > "$log_file" 2>&1; then
+            if env "${signing_env[@]}" gradle "$task" "${task_args[@]}" --stacktrace > "$log_file" 2>&1; then
               echo "ERROR: $flavor Release unexpectedly succeeded with $missing_key missing."
               cat "$log_file"
               exit 1
@@ -174,10 +176,11 @@ jobs:
 
           for key in RELEASE_STORE_FILE RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
             verify_missing_credential "Admin" "$key"
+            verify_missing_credential "Viewer" "$key" "shared"
           done
 
           for key in RELEASE_VIEWER_STORE_FILE RELEASE_VIEWER_STORE_PASSWORD RELEASE_VIEWER_KEY_ALIAS RELEASE_VIEWER_KEY_PASSWORD; do
-            verify_missing_credential "Viewer" "$key"
+            verify_missing_credential "Viewer" "$key" "dedicated"
           done
 
       # Complete dummy credentials with a nonexistent keystore must also fail closed.
@@ -199,16 +202,28 @@ jobs:
           grep -F "Admin Release keystore does not exist or is not a file" admin-release-missing-keystore.log
 
           if env \
+            RELEASE_STORE_FILE="$RUNNER_TEMP/does-not-exist-shared.jks" \
+            RELEASE_STORE_PASSWORD=dummy-validation-value \
+            RELEASE_KEY_ALIAS=dummy-validation-value \
+            RELEASE_KEY_PASSWORD=dummy-validation-value \
+            gradle :app:assembleViewerRelease --stacktrace > viewer-release-missing-shared-keystore.log 2>&1; then
+            echo "ERROR: Viewer Release unexpectedly succeeded with a nonexistent shared keystore."
+            cat viewer-release-missing-shared-keystore.log
+            exit 1
+          fi
+          grep -F "Shared Admin/Viewer Release keystore does not exist or is not a file" viewer-release-missing-shared-keystore.log
+
+          if env \
             RELEASE_VIEWER_STORE_FILE="$RUNNER_TEMP/does-not-exist-viewer.jks" \
             RELEASE_VIEWER_STORE_PASSWORD=dummy-validation-value \
             RELEASE_VIEWER_KEY_ALIAS=dummy-validation-value \
             RELEASE_VIEWER_KEY_PASSWORD=dummy-validation-value \
-            gradle :app:assembleViewerRelease --stacktrace > viewer-release-missing-keystore.log 2>&1; then
-            echo "ERROR: Viewer Release unexpectedly succeeded with a nonexistent keystore."
-            cat viewer-release-missing-keystore.log
+            gradle :app:assembleViewerRelease -PviewerReleaseUsesDedicatedSigning=true --stacktrace > viewer-release-missing-dedicated-keystore.log 2>&1; then
+            echo "ERROR: Viewer dedicated Release unexpectedly succeeded with a nonexistent keystore."
+            cat viewer-release-missing-dedicated-keystore.log
             exit 1
           fi
-          grep -F "Viewer Release keystore does not exist or is not a file" viewer-release-missing-keystore.log
+          grep -F "Viewer Release keystore does not exist or is not a file" viewer-release-missing-dedicated-keystore.log
 
       - name: Upload test reports on failure
         if: failure()
