@@ -154,7 +154,7 @@ jobs:
           RELEASE_VIEWER_KEY_PASSWORD: ${{ secrets.RELEASE_VIEWER_KEY_PASSWORD }}
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
           UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
-        run: gradle :app:bundleViewerPlayRelease -PreleaseNumber=$GITHUB_RUN_NUMBER --stacktrace
+        run: gradle :app:bundleViewerPlayRelease -PviewerReleaseUsesDedicatedSigning=true -PreleaseNumber=$GITHUB_RUN_NUMBER --stacktrace
 
       - name: Verify AAB files, package IDs, and signatures
         shell: bash
