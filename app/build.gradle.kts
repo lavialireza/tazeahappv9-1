@@ -23,7 +23,7 @@ run {
     }
 }
 fun signingProp(key: String): String? =
-    (localProps.getProperty(key) ?: System.getenv(key))?.takeIf { it.isNotBlank() }
+    (System.getenv(key) ?: localProps.getProperty(key))?.takeIf { it.isNotBlank() }
 
 // آدرس(های) سرور بروزرسانی برای هر نسخه جداست و بدون تغییر کد Kotlin قابل تغییر است.
 // می‌توانید چند آدرس پشتیبان با کاما جدا از هم بدهید (اولین آدرسی که در گوشی کاربر
@@ -79,11 +79,26 @@ val hasReleaseSigning = listOf(
     adminKeyAlias,
     adminKeyPassword
 ).all { !it.isNullOrBlank() }
-// Viewer Release نیز فقط با مجموعه کامل و مستقل اطلاعات امضا معتبر است.
-val viewerStoreFilePath = signingProp("RELEASE_VIEWER_STORE_FILE")
-val viewerStorePassword = signingProp("RELEASE_VIEWER_STORE_PASSWORD")
-val viewerKeyAlias = signingProp("RELEASE_VIEWER_KEY_ALIAS")
-val viewerKeyPassword = signingProp("RELEASE_VIEWER_KEY_PASSWORD")
+// Viewer به‌صورت پیش‌فرض از همان کلید رسمی Admin استفاده می‌کند.
+// فقط در صورت ارائه‌ی هر چهار مقدار RELEASE_VIEWER_*، امکان override مستقل
+// (برای گردش‌کارهای خاص بسته‌بندی فروشگاه) وجود دارد؛ override ناقص خطاست.
+val viewerOverrideValues = listOf(
+    signingProp("RELEASE_VIEWER_STORE_FILE"),
+    signingProp("RELEASE_VIEWER_STORE_PASSWORD"),
+    signingProp("RELEASE_VIEWER_KEY_ALIAS"),
+    signingProp("RELEASE_VIEWER_KEY_PASSWORD")
+)
+val hasAnyViewerOverride = viewerOverrideValues.any { !it.isNullOrBlank() }
+val hasCompleteViewerOverride = viewerOverrideValues.all { !it.isNullOrBlank() }
+if (hasAnyViewerOverride && !hasCompleteViewerOverride) {
+    throw GradleException(
+        "Viewer signing override is incomplete. Provide all four RELEASE_VIEWER_* values, or omit all of them to use the shared Admin signing key."
+    )
+}
+val viewerStoreFilePath = if (hasCompleteViewerOverride) viewerOverrideValues[0] else storeFilePath
+val viewerStorePassword = if (hasCompleteViewerOverride) viewerOverrideValues[1] else adminStorePassword
+val viewerKeyAlias = if (hasCompleteViewerOverride) viewerOverrideValues[2] else adminKeyAlias
+val viewerKeyPassword = if (hasCompleteViewerOverride) viewerOverrideValues[3] else adminKeyPassword
 val hasViewerReleaseSigning = listOf(
     viewerStoreFilePath,
     viewerStorePassword,
@@ -421,25 +436,25 @@ tasks.configureEach {
     }
 }
 
-// Official Viewer releases must never silently fall back to the Admin signing key.
+// Official Viewer releases use the shared Admin key by default; a complete explicit Viewer override is supported for store-specific builds.
 tasks.configureEach {
     if (name.contains("Viewer", ignoreCase = true) && name.contains("Release", ignoreCase = true) &&
         (name.startsWith("assemble") || name.startsWith("bundle") || name.startsWith("validateSigning"))) {
         doFirst {
             val requiredViewerSigning = mapOf(
-                "RELEASE_VIEWER_STORE_FILE" to signingProp("RELEASE_VIEWER_STORE_FILE"),
-                "RELEASE_VIEWER_STORE_PASSWORD" to signingProp("RELEASE_VIEWER_STORE_PASSWORD"),
-                "RELEASE_VIEWER_KEY_ALIAS" to signingProp("RELEASE_VIEWER_KEY_ALIAS"),
-                "RELEASE_VIEWER_KEY_PASSWORD" to signingProp("RELEASE_VIEWER_KEY_PASSWORD")
+                "RELEASE_STORE_FILE (or complete RELEASE_VIEWER_* override)" to viewerStoreFilePath,
+                "RELEASE_STORE_PASSWORD (or complete RELEASE_VIEWER_* override)" to viewerStorePassword,
+                "RELEASE_KEY_ALIAS (or complete RELEASE_VIEWER_* override)" to viewerKeyAlias,
+                "RELEASE_KEY_PASSWORD (or complete RELEASE_VIEWER_* override)" to viewerKeyPassword
             )
             val missing = requiredViewerSigning.filterValues { it.isNullOrBlank() }.keys
             if (missing.isNotEmpty()) {
                 throw GradleException(
-                    "Viewer Release requires its independent signing credentials. Missing: ${missing.joinToString()}"
+                    "Viewer Release requires the shared Admin signing credentials (or a complete Viewer override). Missing: ${missing.joinToString()}"
                 )
             }
 
-            val viewerKeystore = file(requiredViewerSigning.getValue("RELEASE_VIEWER_STORE_FILE")!!)
+            val viewerKeystore = file(viewerStoreFilePath!!)
             if (!viewerKeystore.isFile) {
                 throw GradleException(
                     "Viewer Release keystore does not exist or is not a file: ${viewerKeystore.absolutePath}"
