@@ -151,9 +151,9 @@ android {
         if (hasViewerReleaseSigning) {
             create("releaseViewer") {
                 storeFile = file(viewerStoreFilePath!!)
-                storePassword = signingProp("RELEASE_VIEWER_STORE_PASSWORD")
-                keyAlias = signingProp("RELEASE_VIEWER_KEY_ALIAS")
-                keyPassword = signingProp("RELEASE_VIEWER_KEY_PASSWORD")
+                storePassword = viewerStorePassword
+                keyAlias = viewerKeyAlias
+                keyPassword = viewerKeyPassword
             }
         }
         if (hasQaUpdateSigning) {
