@@ -81,13 +81,33 @@ val hasReleaseSigning = listOf(
     adminKeyAlias,
     adminKeyPassword
 ).all { !it.isNullOrBlank() }
-// Admin and Viewer intentionally share one official APK signing identity.
-// Viewer-specific RELEASE_VIEWER_* properties are deprecated and ignored.
-val viewerStoreFilePath = storeFilePath
-val viewerStorePassword = adminStorePassword
-val viewerKeyAlias = adminKeyAlias
-val viewerKeyPassword = adminKeyPassword
-val hasViewerReleaseSigning = hasReleaseSigning
+// Ordinary Viewer APKs share the Admin key. Store AAB workflows may opt into
+// their separately managed Viewer upload key with -PviewerReleaseUsesDedicatedSigning=true.
+val viewerReleaseUsesDedicatedSigning =
+    providers.gradleProperty("viewerReleaseUsesDedicatedSigning").orNull?.toBooleanStrictOrNull() ?: false
+val viewerStoreFilePath = if (viewerReleaseUsesDedicatedSigning) {
+    signingProp("RELEASE_VIEWER_STORE_FILE")
+} else {
+    storeFilePath
+}
+val viewerStorePassword = if (viewerReleaseUsesDedicatedSigning) {
+    signingProp("RELEASE_VIEWER_STORE_PASSWORD")
+} else {
+    adminStorePassword
+}
+val viewerKeyAlias = if (viewerReleaseUsesDedicatedSigning) {
+    signingProp("RELEASE_VIEWER_KEY_ALIAS")
+} else {
+    adminKeyAlias
+}
+val viewerKeyPassword = if (viewerReleaseUsesDedicatedSigning) {
+    signingProp("RELEASE_VIEWER_KEY_PASSWORD")
+} else {
+    adminKeyPassword
+}
+val hasViewerReleaseSigning = listOf(
+    viewerStoreFilePath, viewerStorePassword, viewerKeyAlias, viewerKeyPassword
+).all { !it.isNullOrBlank() }
 
 // Isolated QA updater signing key. It is separate from both production release keys.
 // The ordinary CI QA workflow may still fall back to the ephemeral debug key;
@@ -419,28 +439,39 @@ tasks.configureEach {
     }
 }
 
-// Official Viewer releases use the same complete signing credentials as Admin.
+// Viewer Release builds fail closed, using the shared key by default or the
+// dedicated Viewer upload key only when the explicit Gradle property is enabled.
 tasks.configureEach {
     if (name.contains("Viewer", ignoreCase = true) && name.contains("Release", ignoreCase = true) &&
         (name.startsWith("assemble") || name.startsWith("bundle") || name.startsWith("validateSigning"))) {
         doFirst {
-            val requiredViewerSigning = mapOf(
-                "RELEASE_STORE_FILE" to storeFilePath,
-                "RELEASE_STORE_PASSWORD" to adminStorePassword,
-                "RELEASE_KEY_ALIAS" to adminKeyAlias,
-                "RELEASE_KEY_PASSWORD" to adminKeyPassword
-            )
+            val requiredViewerSigning = if (viewerReleaseUsesDedicatedSigning) {
+                mapOf(
+                    "RELEASE_VIEWER_STORE_FILE" to viewerStoreFilePath,
+                    "RELEASE_VIEWER_STORE_PASSWORD" to viewerStorePassword,
+                    "RELEASE_VIEWER_KEY_ALIAS" to viewerKeyAlias,
+                    "RELEASE_VIEWER_KEY_PASSWORD" to viewerKeyPassword
+                )
+            } else {
+                mapOf(
+                    "RELEASE_STORE_FILE" to storeFilePath,
+                    "RELEASE_STORE_PASSWORD" to adminStorePassword,
+                    "RELEASE_KEY_ALIAS" to adminKeyAlias,
+                    "RELEASE_KEY_PASSWORD" to adminKeyPassword
+                )
+            }
             val missing = requiredViewerSigning.filterValues { it.isNullOrBlank() }.keys
             if (missing.isNotEmpty()) {
                 throw GradleException(
-                    "Viewer Release requires the shared Admin/Viewer signing credentials. Missing: ${missing.joinToString()}"
+                    "Viewer Release requires ${if (viewerReleaseUsesDedicatedSigning) "dedicated Viewer" else "shared Admin/Viewer"} signing credentials. Missing: ${missing.joinToString()}"
                 )
             }
 
-            val viewerKeystore = file(storeFilePath!!)
+            val viewerKeystore = file(viewerStoreFilePath!!)
             if (!viewerKeystore.isFile) {
+                val label = if (viewerReleaseUsesDedicatedSigning) "Viewer Release" else "Shared Admin/Viewer Release"
                 throw GradleException(
-                    "Shared Admin/Viewer Release keystore does not exist or is not a file: ${viewerKeystore.absolutePath}"
+                    "$label keystore does not exist or is not a file: ${viewerKeystore.absolutePath}"
                 )
             }
         }
