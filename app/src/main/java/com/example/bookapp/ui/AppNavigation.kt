@@ -327,8 +327,8 @@ fun AppNavigation(
             navController = navController,
             publicViewer = publicViewer,
             viewerLoginEnabled = VIEWER_LOGIN_ENABLED,
-            routeAfterNotificationPermission = ::routeAfterNotificationPermission,
-            postLoginRoute = ::postLoginRoute,
+            routeAfterNotificationPermission = { routeAfterNotificationPermission() },
+            postLoginRoute = { postLoginRoute() },
             requestNotificationPermission = {
                 notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
