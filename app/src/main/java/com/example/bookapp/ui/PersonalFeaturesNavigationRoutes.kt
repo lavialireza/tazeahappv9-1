@@ -25,7 +25,7 @@ internal fun NavGraphBuilder.personalFeaturesNavigationRoutes(
     db: AppDatabase,
     publicViewer: Boolean,
     featureEnabled: (String) -> Boolean,
-    exportAllowed: (String, String, String, String, String) -> Boolean,
+    exportAllowed: (Array<out String>) -> Boolean,
     notifyExportDenied: () -> Unit
 ) {
         if (featureEnabled("search.basic")) composable(ROUTE_SEARCH) {
@@ -210,7 +210,7 @@ internal fun NavGraphBuilder.personalFeaturesNavigationRoutes(
                     navController.navigate("sections/${item.roleId}/${item.roleTitle}")
                 },
                 onExportPdf = { item ->
-                    if (!exportAllowed("pdf", "pdf.create", "pdf.save", "myRole", "myRole.pdf")) notifyExportDenied()
+                    if (!exportAllowed(arrayOf("pdf", "pdf.create", "pdf.save", "myRole", "myRole.pdf"))) notifyExportDenied()
                     else scope.launch {
                         val sections = db.sectionDao().getByRole(item.roleId)
                         com.example.bookapp.data.exportRoleToPdf(context, item.roleTitle, sections)
