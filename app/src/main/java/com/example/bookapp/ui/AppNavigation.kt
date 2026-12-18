@@ -74,10 +74,6 @@ private const val VIEWER_LOGIN_ENABLED = false
 private const val VIEWER_ENCYCLOPEDIA_VISIBLE = false
 private const val VIEWER_CORRECTIONS_VISIBLE = false
 
-private const val ROUTE_SPLASH = "splash"
-private const val ROUTE_ONBOARDING = "onboarding"
-private const val ROUTE_NOTIFICATION_PERMISSION = "notification_permission"
-private const val ROUTE_LOGIN = "login"
 private const val ROUTE_MAIN_MENU = "main_menu"
 private const val ROUTE_LIBRARY_HOME = "library_home"
 private const val ROUTE_ACTIVITY_CENTER = "activity_center"
@@ -326,58 +322,17 @@ fun AppNavigation(
         }
     ) {
 
-        composable(ROUTE_SPLASH) {
-            SplashScreen(onFinished = {
-                // درخواست مجوز بلافاصله پس از پایان Splash انجام می‌شود.
-                navController.navigate(ROUTE_NOTIFICATION_PERMISSION) {
-                    popUpTo(ROUTE_SPLASH) { inclusive = true }
-                }
-            })
-        }
-
-        composable(ROUTE_NOTIFICATION_PERMISSION) {
-            // تا زمان پاسخ کاربر، همان تصویر و پس‌زمینهٔ Splash باقی می‌ماند.
-            SplashScreen(onFinished = {})
-            LaunchedEffect(Unit) {
-                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
-                    androidx.core.content.ContextCompat.checkSelfPermission(
-                        context, android.Manifest.permission.POST_NOTIFICATIONS
-                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                ) {
-                    routeAfterNotificationPermission()
-                } else {
-                    notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                }
+        appStartupNavigationRoutes(
+            context = context,
+            navController = navController,
+            publicViewer = publicViewer,
+            viewerLoginEnabled = VIEWER_LOGIN_ENABLED,
+            routeAfterNotificationPermission = { routeAfterNotificationPermission() },
+            postLoginRoute = { postLoginRoute() },
+            requestNotificationPermission = {
+                notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
-        }
-
-        composable(ROUTE_ONBOARDING) {
-            OnboardingScreen(onFinished = {
-                val currentVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-                context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-                    .edit().putString("onboarding_shown_version", currentVersion).apply()
-                navController.navigate(ROUTE_LOGIN) {
-                    popUpTo(ROUTE_ONBOARDING) { inclusive = true }
-                }
-            })
-        }
-
-        composable(ROUTE_LOGIN) {
-            if (publicViewer && !VIEWER_LOGIN_ENABLED) {
-                // Viewer login controls are intentionally hidden; continue to the app.
-                LaunchedEffect(Unit) {
-                    navController.navigate(postLoginRoute()) {
-                        popUpTo(ROUTE_LOGIN) { inclusive = true }
-                    }
-                }
-            } else {
-                LoginScreen(onLoginSuccess = {
-                    navController.navigate(postLoginRoute()) {
-                        popUpTo(ROUTE_LOGIN) { inclusive = true }
-                    }
-                })
-            }
-        }
+        )
 
         composable(ROUTE_MAIN_MENU) {
             MainMenuScreen(
