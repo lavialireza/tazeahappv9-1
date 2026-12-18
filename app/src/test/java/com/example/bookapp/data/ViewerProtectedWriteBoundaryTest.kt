@@ -63,7 +63,7 @@ class ViewerProtectedWriteBoundaryTest {
         val navigation = File("src/main/java/com/example/bookapp/ui/AppNavigation.kt").readText()
         val libraryNavigation = File("src/main/java/com/example/bookapp/ui/LibraryNavigationRoutes.kt").readText()
         val guardCalls = Regex("ViewerContentWriteGuard\\.check\\(\\)")
-            .findAll(navigation + "\\n" + libraryNavigation).count()
+            .findAll(navigation + "\n" + libraryNavigation).count()
         assertTrue("تمام مسیرهای تغییر گالری و پاورقی باید guard داشته باشند.", guardCalls >= 9)
 
         val backup = File("src/main/java/com/example/bookapp/data/BackupHelper.kt").readText()
