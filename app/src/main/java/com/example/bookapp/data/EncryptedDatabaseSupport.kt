@@ -168,6 +168,9 @@ object EncryptedDatabaseSupport {
         }
 
         if (!databaseFile.exists() || databaseFile.length() == 0L) {
+            check(!hasSqliteSidecars(databaseFile)) {
+                "The database file is missing or empty while SQLite sidecars exist; preserving all files: ${databaseFile.name}"
+            }
             if (databaseFile.exists()) {
                 check(databaseFile.delete()) { "Could not remove an empty database file." }
             }
@@ -300,6 +303,11 @@ object EncryptedDatabaseSupport {
             false
         }
     }
+
+    private fun hasSqliteSidecars(databaseFile: File): Boolean =
+        listOf("-wal", "-shm", "-journal").any { suffix ->
+            File(databaseFile.absolutePath + suffix).exists()
+        }
 
     private fun removeSqliteSidecars(databaseFile: File) {
         listOf("-wal", "-shm", "-journal").map { suffix ->
