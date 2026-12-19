@@ -397,7 +397,7 @@ dependencies {
 
     // Room databases are encrypted at rest with SQLCipher; AndroidX SQLite is the Room 2 bridge.
     implementation("net.zetetic:sqlcipher-android:4.17.0@aar")
-    implementation("androidx.sqlite:sqlite:2.6.2")
+    implementation("androidx.sqlite:sqlite:2.4.0")
 
     // Room (database)
     implementation("androidx.room:room-runtime:2.6.1")
