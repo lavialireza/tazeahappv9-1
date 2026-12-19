@@ -1,0 +1,187 @@
+package com.example.bookapp.data
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import java.io.File
+import java.io.FileInputStream
+import java.util.UUID
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Device-level coverage for the plaintext-to-SQLCipher transition.
+ *
+ * These tests intentionally use real Android SQLite, Android Keystore and SQLCipher
+ * rather than mocking the migration path.
+ */
+@RunWith(AndroidJUnit4::class)
+class EncryptedDatabaseSupportInstrumentedTest {
+    private lateinit var context: Context
+    private val databaseNames = mutableListOf<String>()
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+    }
+
+    @After
+    fun tearDown() {
+        databaseNames.forEach { name ->
+            context.deleteDatabase(name)
+            context.getSharedPreferences("database_encryption_keys", Context.MODE_PRIVATE)
+                .edit()
+                .remove("wrapped_$name")
+                .commit()
+            val file = context.getDatabasePath(name)
+            listOf(
+                File(file.absolutePath + ".plaintext.bak"),
+                File(file.absolutePath + ".encrypted.tmp"),
+                File(file.absolutePath + ".plaintext.bak-wal"),
+                File(file.absolutePath + ".plaintext.bak-shm"),
+                File(file.absolutePath + ".plaintext.bak-journal")
+            ).forEach { it.delete() }
+        }
+    }
+
+    @Test
+    fun migratesExistingPlaintextDatabasePreservesRowsAndReopensEncryptedFile() {
+        val name = newDatabaseName()
+        val originalRows = listOf("متن نخست", "داده دوم", "row-003")
+        createPlaintextDatabase(name, originalRows)
+
+        val firstHelper = openEncryptedHelper(name)
+        try {
+            assertRows(firstHelper.writableDatabase, originalRows)
+            assertFalse("The migrated file must not retain the SQLite plaintext header.", hasPlaintextHeader(databaseFile(name)))
+            EncryptedDatabaseSupport.roomCallback(context, name).onOpen(firstHelper.writableDatabase)
+        } finally {
+            firstHelper.close()
+        }
+
+        assertFalse("The plaintext recovery copy is removed only after successful open.", plaintextBackup(name).exists())
+
+        val reopened = openEncryptedHelper(name)
+        try {
+            assertRows(reopened.writableDatabase, originalRows)
+            assertFalse(hasPlaintextHeader(databaseFile(name)))
+        } finally {
+            reopened.close()
+        }
+    }
+
+    @Test
+    fun restoresPlaintextBackupAfterSimulatedInterruptionBeforeEncryptedPromotion() {
+        val name = newDatabaseName()
+
+        // First call provisions and persists the wrapped key without creating a database.
+        EncryptedDatabaseSupport.openHelperFactory(context, name)
+        val rows = listOf("recovery-one", "recovery-two")
+        createPlaintextDatabase(name, rows)
+
+        // Simulate process death after the source was renamed to the recovery file.
+        assertTrue(databaseFile(name).renameTo(plaintextBackup(name)))
+        assertFalse(databaseFile(name).exists())
+
+        val helper = openEncryptedHelper(name)
+        try {
+            assertRows(helper.writableDatabase, rows)
+            assertFalse(hasPlaintextHeader(databaseFile(name)))
+            EncryptedDatabaseSupport.roomCallback(context, name).onOpen(helper.writableDatabase)
+        } finally {
+            helper.close()
+        }
+
+        assertFalse(plaintextBackup(name).exists())
+        val reopened = openEncryptedHelper(name)
+        try {
+            assertRows(reopened.writableDatabase, rows)
+        } finally {
+            reopened.close()
+        }
+    }
+
+    @Test
+    fun refusesUnknownNonSqliteFileWithoutOverwritingIt() {
+        val name = newDatabaseName()
+        EncryptedDatabaseSupport.openHelperFactory(context, name)
+
+        val original = byteArrayOf(0x54, 0x41, 0x5A, 0x49, 0x45, 0x48, 0x2D, 0x44, 0x41, 0x54, 0x41)
+        databaseFile(name).writeBytes(original)
+
+        val failure = runCatching { EncryptedDatabaseSupport.openHelperFactory(context, name) }.exceptionOrNull()
+
+        assertTrue("An unknown file must stop migration instead of being replaced.", failure is IllegalStateException)
+        assertArrayEquals(original, databaseFile(name).readBytes())
+    }
+
+    private fun newDatabaseName(): String =
+        ("encrypted_test_" + UUID.randomUUID().toString().replace("-", "") + ".db").also(databaseNames::add)
+
+    private fun databaseFile(name: String): File =
+        context.getDatabasePath(name).also { it.parentFile?.mkdirs() }
+
+    private fun plaintextBackup(name: String): File =
+        File(databaseFile(name).parentFile, databaseFile(name).name + ".plaintext.bak")
+
+    private fun createPlaintextDatabase(name: String, rows: List<String>) {
+        val database = SQLiteDatabase.openDatabase(
+            databaseFile(name).absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.CREATE_IF_NECESSARY
+        )
+        try {
+            database.execSQL("CREATE TABLE sample_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, value TEXT NOT NULL)")
+            rows.forEach { value ->
+                database.execSQL("INSERT INTO sample_rows(value) VALUES (?)", arrayOf(value))
+            }
+            database.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+        } finally {
+            database.close()
+        }
+    }
+
+    private fun openEncryptedHelper(name: String): SupportSQLiteOpenHelper {
+        val factory = EncryptedDatabaseSupport.openHelperFactory(context, name)
+        return factory.create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(1) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+    }
+
+    private fun assertRows(database: SupportSQLiteDatabase, expected: List<String>) {
+        val actual = mutableListOf<String>()
+        database.query("SELECT value FROM sample_rows ORDER BY id").use { cursor ->
+            while (cursor.moveToNext()) actual += cursor.getString(0)
+        }
+        assertEquals(expected, actual)
+    }
+
+    private fun hasPlaintextHeader(file: File): Boolean {
+        if (!file.isFile || file.length() < 16L) return false
+        val header = ByteArray(16)
+        FileInputStream(file).use { input ->
+            var offset = 0
+            while (offset < header.size) {
+                val count = input.read(header, offset, header.size - offset)
+                if (count < 0) return false
+                offset += count
+            }
+        }
+        return header.contentEquals("SQLite format 3\u0000".toByteArray(Charsets.US_ASCII))
+    }
+}
