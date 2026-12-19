@@ -111,6 +111,25 @@ class EncryptedDatabaseSupportInstrumentedTest {
     }
 
     @Test
+    fun refusesInterruptedBackupWhenWalSidecarExistsAndPreservesRecoveryFiles() {
+        val name = newDatabaseName()
+        EncryptedDatabaseSupport.openHelperFactory(context, name)
+        createPlaintextDatabase(name, listOf("recovery-data"))
+        val backup = plaintextBackup(name)
+        assertTrue(databaseFile(name).renameTo(backup))
+        val backupWal = File(backup.absolutePath + "-wal")
+        val originalWal = byteArrayOf(0x42, 0x41, 0x43, 0x4B, 0x55, 0x50, 0x2D, 0x57, 0x41, 0x4C)
+        backupWal.writeBytes(originalWal)
+
+        val failure = runCatching { EncryptedDatabaseSupport.openHelperFactory(context, name) }.exceptionOrNull()
+
+        assertTrue("A recovery backup with a WAL sidecar must stop safely.", failure is IllegalStateException)
+        assertFalse(databaseFile(name).exists())
+        assertTrue(backup.exists())
+        assertArrayEquals(originalWal, backupWal.readBytes())
+    }
+
+    @Test
     fun refusesMissingDatabaseWhenWalSidecarExistsAndPreservesSidecar() {
         val name = newDatabaseName()
         EncryptedDatabaseSupport.openHelperFactory(context, name)
