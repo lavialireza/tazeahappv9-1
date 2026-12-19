@@ -265,8 +265,12 @@ object EncryptedDatabaseSupport {
             }
             check(checkpointOk) { "Could not checkpoint the existing database WAL; migration was stopped." }
 
-            database.rawQuery("PRAGMA journal_mode=DELETE", null).use { cursor ->
+            val journalMode = database.rawQuery("PRAGMA journal_mode=DELETE", null).use { cursor ->
                 check(cursor.moveToFirst()) { "Could not switch the source database to rollback journaling." }
+                cursor.getString(0)
+            }
+            check(journalMode.equals("delete", ignoreCase = true)) {
+                "The source database remained in $journalMode journal mode; migration was stopped to preserve SQLite sidecars."
             }
         } finally {
             database.close()
