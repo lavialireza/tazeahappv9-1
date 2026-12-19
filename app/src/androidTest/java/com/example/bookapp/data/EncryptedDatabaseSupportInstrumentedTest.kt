@@ -162,6 +162,30 @@ class EncryptedDatabaseSupportInstrumentedTest {
     }
 
     @Test
+    fun refusesEmptyDatabaseWhenPlaintextRecoveryBackupExistsAndPreservesBothFiles() {
+        val name = newDatabaseName()
+        EncryptedDatabaseSupport.openHelperFactory(context, name)
+        val rows = listOf("preserve-this-row", "and-this-row")
+        createPlaintextDatabase(name, rows)
+
+        val backup = plaintextBackup(name)
+        assertTrue(databaseFile(name).renameTo(backup))
+        val originalBackup = backup.readBytes()
+        databaseFile(name).writeBytes(byteArrayOf())
+
+        val failure = runCatching { EncryptedDatabaseSupport.openHelperFactory(context, name) }.exceptionOrNull()
+
+        assertTrue(
+            "An empty main file beside a plaintext recovery backup must stop safely.",
+            failure is IllegalStateException
+        )
+        assertTrue("The empty main file must be preserved for diagnosis.", databaseFile(name).exists())
+        assertEquals(0L, databaseFile(name).length())
+        assertTrue("The plaintext recovery copy must remain available.", backup.exists())
+        assertArrayEquals("The recovery copy must remain byte-for-byte unchanged.", originalBackup, backup.readBytes())
+    }
+
+    @Test
     fun refusesUnknownNonSqliteFileWithoutOverwritingIt() {
         val name = newDatabaseName()
         EncryptedDatabaseSupport.openHelperFactory(context, name)
