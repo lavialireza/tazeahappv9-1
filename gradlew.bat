@@ -1,7 +1,7 @@
 @echo off
 setlocal
 for %%I in ("%~dp0.") do set "APP_HOME=%%~fI"
-set "GRADLE_VERSION=8.6"
+set "GRADLE_VERSION=8.11.1"
 if not "%GRADLE_USER_HOME%"=="" (set "BASE=%GRADLE_USER_HOME%") else (set "BASE=%USERPROFILE%\.gradle")
 set "DIST=%BASE%\manual-wrapper\gradle-%GRADLE_VERSION%"
 if exist "%DIST%\bin\gradle.bat" goto run
