@@ -111,6 +111,38 @@ class EncryptedDatabaseSupportInstrumentedTest {
     }
 
     @Test
+    fun refusesMissingDatabaseWhenWalSidecarExistsAndPreservesSidecar() {
+        val name = newDatabaseName()
+        EncryptedDatabaseSupport.openHelperFactory(context, name)
+        val wal = sidecarFile(name, "-wal")
+        val originalWal = byteArrayOf(0x57, 0x41, 0x4C, 0x2D, 0x44, 0x41, 0x54, 0x41)
+        wal.writeBytes(originalWal)
+
+        val failure = runCatching { EncryptedDatabaseSupport.openHelperFactory(context, name) }.exceptionOrNull()
+
+        assertTrue("A missing database with a WAL sidecar must stop safely.", failure is IllegalStateException)
+        assertFalse(databaseFile(name).exists())
+        assertArrayEquals(originalWal, wal.readBytes())
+    }
+
+    @Test
+    fun refusesEmptyDatabaseWhenJournalSidecarExistsAndPreservesBothFiles() {
+        val name = newDatabaseName()
+        EncryptedDatabaseSupport.openHelperFactory(context, name)
+        databaseFile(name).writeBytes(byteArrayOf())
+        val journal = sidecarFile(name, "-journal")
+        val originalJournal = byteArrayOf(0x4A, 0x4F, 0x55, 0x52, 0x4E, 0x41, 0x4C)
+        journal.writeBytes(originalJournal)
+
+        val failure = runCatching { EncryptedDatabaseSupport.openHelperFactory(context, name) }.exceptionOrNull()
+
+        assertTrue("An empty database with a journal sidecar must stop safely.", failure is IllegalStateException)
+        assertTrue(databaseFile(name).exists())
+        assertEquals(0L, databaseFile(name).length())
+        assertArrayEquals(originalJournal, journal.readBytes())
+    }
+
+    @Test
     fun refusesUnknownNonSqliteFileWithoutOverwritingIt() {
         val name = newDatabaseName()
         EncryptedDatabaseSupport.openHelperFactory(context, name)
@@ -132,6 +164,9 @@ class EncryptedDatabaseSupportInstrumentedTest {
 
     private fun plaintextBackup(name: String): File =
         File(databaseFile(name).parentFile, databaseFile(name).name + ".plaintext.bak")
+
+    private fun sidecarFile(name: String, suffix: String): File =
+        File(databaseFile(name).absolutePath + suffix)
 
     private fun createPlaintextDatabase(name: String, rows: List<String>) {
         val database = SQLiteDatabase.openDatabase(
