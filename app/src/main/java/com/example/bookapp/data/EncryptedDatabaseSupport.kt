@@ -170,6 +170,15 @@ object EncryptedDatabaseSupport {
             }
         }
 
+        // An empty main file alongside a plaintext recovery copy is an ambiguous
+        // interrupted-promotion state. Do not let Room create a fresh database and
+        // later remove the only copy that may contain the user's data.
+        if (databaseFile.exists() && databaseFile.length() == 0L && backupFile.exists()) {
+            throw IllegalStateException(
+                "An empty database and a plaintext recovery copy both exist; preserving both files: ${databaseFile.name}"
+            )
+        }
+
         if (!databaseFile.exists() || databaseFile.length() == 0L) {
             check(!hasSqliteSidecars(databaseFile)) {
                 "The database file is missing or empty while SQLite sidecars exist; preserving all files: ${databaseFile.name}"
