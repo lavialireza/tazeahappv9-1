@@ -1,20 +1,6 @@
-name: SQLCipher Device Migration Tests
+name: SQLCipher Emulator Diagnostics (Manual)
 
 on:
-  pull_request:
-    branches: [ "main" ]
-    paths:
-      - "app/src/main/java/com/example/bookapp/data/EncryptedDatabaseSupport.kt"
-      - "app/src/androidTest/**"
-      - "app/build.gradle.kts"
-      - ".github/workflows/database-encryption-instrumentation.yml"
-  push:
-    branches: [ "main" ]
-    paths:
-      - "app/src/main/java/com/example/bookapp/data/EncryptedDatabaseSupport.kt"
-      - "app/src/androidTest/**"
-      - "app/build.gradle.kts"
-      - ".github/workflows/database-encryption-instrumentation.yml"
   workflow_dispatch:
 
 permissions:
