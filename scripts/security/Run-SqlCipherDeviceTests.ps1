@@ -21,8 +21,8 @@ try {
     }
 
     $gradleArgs = @(
-        ":app:connectedAdminQaAndroidTest",
-        ":app:connectedViewerQaAndroidTest",
+        ":app:connectedAdminDebugAndroidTest",
+        ":app:connectedViewerDebugAndroidTest",
         "--stacktrace",
         "--warning-mode", "all"
     )
