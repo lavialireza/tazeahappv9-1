@@ -190,7 +190,6 @@ object EncryptedDatabaseSupport {
             check(temporaryFile.delete()) { "Could not remove an incomplete encryption temporary file." }
         }
 
-        val passphraseBytes = passphrase.toByteArray(StandardCharsets.UTF_8)
         val source = CipherSQLiteDatabase.openDatabase(
             databaseFile.absolutePath,
             byteArrayOf(),
@@ -209,8 +208,9 @@ object EncryptedDatabaseSupport {
             source.execSQL("DETACH DATABASE encrypted")
         } finally {
             source.close()
-            passphraseBytes.fill(0)
         }
+        removeSqliteSidecars(databaseFile)
+        removeSqliteSidecars(temporaryFile)
 
         check(isHealthyEncryptedDatabase(temporaryFile, passphrase)) {
             "The encrypted database failed validation; the original database was preserved."
@@ -260,10 +260,11 @@ object EncryptedDatabaseSupport {
 
     private fun isHealthyEncryptedDatabase(file: File, passphrase: String): Boolean {
         if (!file.isFile || file.length() == 0L) return false
+        val passphraseBytes = passphrase.toByteArray(StandardCharsets.UTF_8)
         return try {
             val database = CipherSQLiteDatabase.openDatabase(
                 file.absolutePath,
-                passphrase.toByteArray(StandardCharsets.UTF_8),
+                passphraseBytes,
                 null,
                 CipherSQLiteDatabase.OPEN_READONLY,
                 null
@@ -277,6 +278,8 @@ object EncryptedDatabaseSupport {
             }
         } catch (_: Exception) {
             false
+        } finally {
+            passphraseBytes.fill(0)
         }
     }
 
@@ -285,11 +288,26 @@ object EncryptedDatabaseSupport {
         val header = ByteArray(SQLITE_HEADER.length)
         return try {
             FileInputStream(file).use { input ->
-                if (input.read(header) != header.size) return false
+                var offset = 0
+                while (offset < header.size) {
+                    val count = input.read(header, offset, header.size - offset)
+                    if (count < 0) return false
+                    offset += count
+                }
             }
             header.contentEquals(SQLITE_HEADER.toByteArray(StandardCharsets.US_ASCII))
         } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun removeSqliteSidecars(databaseFile: File) {
+        listOf("-wal", "-shm", "-journal").map { suffix ->
+            File(databaseFile.absolutePath + suffix)
+        }.filter { it.exists() }.forEach { sidecar ->
+            check(sidecar.delete()) {
+                "Could not remove a checkpointed SQLite sidecar: ${sidecar.name}"
+            }
         }
     }
 
