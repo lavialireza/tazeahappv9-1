@@ -27,7 +27,7 @@ concurrency:
 jobs:
   instrumentation:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -60,8 +60,10 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: "-no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none"
-          emulator-boot-timeout: 600
+          emulator-boot-timeout: 1200
           disable-animations: true
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
           script: gradle :app:connectedAdminQaAndroidTest :app:connectedViewerQaAndroidTest --stacktrace --warning-mode all
 
       - name: Upload instrumentation reports on failure
