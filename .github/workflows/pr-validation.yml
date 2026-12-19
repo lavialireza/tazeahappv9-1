@@ -97,8 +97,8 @@ jobs:
       - name: Compile Admin and Viewer QA instrumentation tests
         run: |
           gradle \
-            :app:compileAdminQaAndroidTestKotlin \
-            :app:compileViewerQaAndroidTestKotlin \
+            :app:compileAdminDebugAndroidTestKotlin \
+            :app:compileViewerDebugAndroidTestKotlin \
             --stacktrace --warning-mode all
 
       - name: Run Admin QA unit tests
