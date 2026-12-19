@@ -57,7 +57,10 @@ abstract class ViewerDirectorOfficeDatabase : RoomDatabase() {
                     context.applicationContext,
                     ViewerDirectorOfficeDatabase::class.java,
                     "director_official.db"
-                ).addMigrations(MIGRATION_1_2).addCallback(object : RoomDatabase.Callback() {
+                )
+                    .openHelperFactory(EncryptedDatabaseSupport.openHelperFactory(context, "director_official.db"))
+                    .addCallback(EncryptedDatabaseSupport.roomCallback(context, "director_official.db"))
+                    .addMigrations(MIGRATION_1_2).addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                         super.onOpen(db)
                         installOfficialReadOnlyTriggers(db)
@@ -71,7 +74,16 @@ abstract class ViewerDirectorOfficeDatabase : RoomDatabase() {
                     context.applicationContext,
                     ViewerDirectorOfficeDatabase::class.java,
                     "director_personal_${ViewerAccessPolicy.installationId(context).replace(Regex("[^A-Za-z0-9_-]"), "_")}.db"
-                ).addMigrations(MIGRATION_1_2).addCallback(object : RoomDatabase.Callback() {
+                )
+                    .openHelperFactory(EncryptedDatabaseSupport.openHelperFactory(
+                        context,
+                        "director_personal_${ViewerAccessPolicy.installationId(context).replace(Regex("[^A-Za-z0-9_-]"), "_")}.db"
+                    ))
+                    .addCallback(EncryptedDatabaseSupport.roomCallback(
+                        context,
+                        "director_personal_${ViewerAccessPolicy.installationId(context).replace(Regex("[^A-Za-z0-9_-]"), "_")}.db"
+                    ))
+                    .addMigrations(MIGRATION_1_2).addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                         super.onOpen(db)
                         installPersonalNoPublishTriggers(db)
