@@ -205,6 +205,21 @@ object EncryptedDatabaseSupport {
             check(temporaryFile.delete()) { "Could not remove an incomplete encryption temporary file." }
         }
 
+        // Some Android/SQLCipher VFS combinations fail to create an ATTACH target
+        // that does not yet exist (SQLite error 14). Create the empty file explicitly
+        // in the app database directory, then verify it is writable before ATTACH.
+        val databaseDirectory = databaseFile.parentFile
+            ?: throw IllegalStateException("The database directory is unavailable: ${databaseFile.name}")
+        check(databaseDirectory.exists() || databaseDirectory.mkdirs()) {
+            "Could not create the database directory: ${databaseDirectory.absolutePath}"
+        }
+        check(temporaryFile.createNewFile()) {
+            "Could not create the encrypted migration file: ${temporaryFile.name}"
+        }
+        check(temporaryFile.isFile && temporaryFile.canWrite()) {
+            "The encrypted migration file is not writable: ${temporaryFile.name}"
+        }
+
         val source = CipherSQLiteDatabase.openDatabase(
             databaseFile.absolutePath,
             byteArrayOf(),
