@@ -186,6 +186,72 @@ class EncryptedDatabaseSupportInstrumentedTest {
     }
 
     @Test
+    fun refusesMigrationWhenWalCheckpointIsBlockedAndPreservesSourceFiles() {
+        val name = newDatabaseName()
+        val file = databaseFile(name)
+        val writer = SQLiteDatabase.openDatabase(
+            file.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.CREATE_IF_NECESSARY
+        )
+        var reader: SQLiteDatabase? = null
+        var readerCursor: android.database.Cursor? = null
+        try {
+            val journalMode = writer.rawQuery("PRAGMA journal_mode=WAL", null).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                cursor.getString(0)
+            }
+            assertEquals("wal", journalMode)
+            writer.execSQL("CREATE TABLE sample_rows (id INTEGER PRIMARY KEY AUTOINCREMENT, value TEXT NOT NULL)")
+            writer.execSQL("INSERT INTO sample_rows(value) VALUES (?)", arrayOf("before-reader"))
+
+            reader = SQLiteDatabase.openDatabase(
+                file.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READONLY
+            )
+            readerCursor = reader.rawQuery("SELECT value FROM sample_rows ORDER BY id", null)
+            assertTrue(readerCursor.moveToFirst())
+            assertEquals("before-reader", readerCursor.getString(0))
+
+            // Add a WAL frame after the reader snapshot so TRUNCATE cannot complete.
+            writer.execSQL("INSERT INTO sample_rows(value) VALUES (?)", arrayOf("after-reader"))
+            val wal = sidecarFile(name, "-wal")
+            assertTrue("The test must create a non-empty WAL sidecar.", wal.isFile && wal.length() > 0L)
+            val originalWal = wal.readBytes()
+
+            val failure = runCatching {
+                EncryptedDatabaseSupport.openHelperFactory(context, name)
+            }.exceptionOrNull()
+
+            assertTrue("Migration must stop when the WAL cannot be checkpointed.", failure != null)
+            assertTrue("The plaintext source database must remain available.", file.exists())
+            assertTrue("The WAL sidecar must not be deleted after a failed checkpoint.", wal.exists())
+            assertArrayEquals("The WAL sidecar must remain unchanged.", originalWal, wal.readBytes())
+            assertFalse("No recovery rename may happen before a successful checkpoint.", plaintextBackup(name).exists())
+        } finally {
+            readerCursor?.close()
+            reader?.close()
+            writer.close()
+        }
+
+        val reopened = SQLiteDatabase.openDatabase(
+            file.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        )
+        try {
+            val values = mutableListOf<String>()
+            reopened.rawQuery("SELECT value FROM sample_rows ORDER BY id", null).use { cursor ->
+                while (cursor.moveToNext()) values += cursor.getString(0)
+            }
+            assertEquals(listOf("before-reader", "after-reader"), values)
+        } finally {
+            reopened.close()
+        }
+    }
+
+    @Test
     fun refusesUnknownNonSqliteFileWithoutOverwritingIt() {
         val name = newDatabaseName()
         EncryptedDatabaseSupport.openHelperFactory(context, name)
