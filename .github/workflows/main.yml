@@ -213,9 +213,9 @@ jobs:
           emulator-options: "-no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none"
           emulator-boot-timeout: 1200
           disable-animations: true
+          script: gradle :app:connectedAdminQaAndroidTest :app:connectedViewerQaAndroidTest --stacktrace --warning-mode all
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
-          script: gradle :app:connectedAdminQaAndroidTest :app:connectedViewerQaAndroidTest --stacktrace --warning-mode all
 
       - name: Upload instrumentation reports on failure
         if: failure()
