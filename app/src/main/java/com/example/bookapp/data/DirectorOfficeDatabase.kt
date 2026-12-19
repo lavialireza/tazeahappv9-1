@@ -31,7 +31,10 @@ abstract class OfficialDirectorOfficeDatabase : RoomDatabase() {
         fun get(context: Context): OfficialDirectorOfficeDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, OfficialDirectorOfficeDatabase::class.java, FILE_NAME
-            ).build().also { instance = it }
+            )
+                .openHelperFactory(EncryptedDatabaseSupport.openHelperFactory(context, FILE_NAME))
+                .addCallback(EncryptedDatabaseSupport.roomCallback(context, FILE_NAME))
+                .build().also { instance = it }
         }
     }
 }
@@ -93,7 +96,11 @@ abstract class PersonalDirectorOfficeDatabase : RoomDatabase() {
         fun get(context: Context): PersonalDirectorOfficeDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext, PersonalDirectorOfficeDatabase::class.java, FILE_NAME
-            ).addMigrations(MIGRATION_1_2).build().also { instance = it }
+            )
+                .openHelperFactory(EncryptedDatabaseSupport.openHelperFactory(context, FILE_NAME))
+                .addCallback(EncryptedDatabaseSupport.roomCallback(context, FILE_NAME))
+                .addMigrations(MIGRATION_1_2)
+                .build().also { instance = it }
         }
     }
 }

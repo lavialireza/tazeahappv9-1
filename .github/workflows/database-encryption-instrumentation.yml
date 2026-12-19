@@ -1,0 +1,64 @@
+name: SQLCipher Emulator Diagnostics (Manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sqlcipher-device-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  instrumentation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install Android SDK platform and build tools
+        shell: bash
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Run Admin and Viewer SQLCipher instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: "-no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none"
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          script: gradle :app:connectedAdminQaAndroidTest :app:connectedViewerQaAndroidTest --stacktrace --warning-mode all
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+
+      - name: Upload instrumentation reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sqlcipher-instrumentation-reports-${{ github.run_number }}
+          path: |
+            app/build/reports/androidTests/**
+            app/build/outputs/androidTest-results/**
+          if-no-files-found: ignore
+          retention-days: 14
