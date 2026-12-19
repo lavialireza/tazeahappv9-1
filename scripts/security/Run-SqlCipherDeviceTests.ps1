@@ -5,19 +5,19 @@ Push-Location $repoRoot
 
 try {
     if (-not (Get-Command adb -ErrorAction SilentlyContinue)) {
-        throw "ADB پیدا نشد. Android SDK Platform-Tools را نصب کنید و پوشه platform-tools را به PATH اضافه کنید."
+        throw "ADB was not found. Install Android SDK Platform-Tools and add platform-tools to PATH."
     }
 
     $deviceOutput = & adb devices
     if ($LASTEXITCODE -ne 0) {
-        throw "اجرای adb devices ناموفق بود."
+        throw "The adb devices command failed."
     }
 
     $devices = @($deviceOutput | Where-Object { $_ -match '^\S+\s+device$' })
     if ($devices.Count -ne 1) {
-        Write-Host "دستگاه‌های شناسایی‌شده:"
+        Write-Host "Detected devices:"
         $deviceOutput | ForEach-Object { Write-Host $_ }
-        throw "برای جلوگیری از اجرای آزمون روی دستگاه اشتباه، دقیقاً یک دستگاه با وضعیت device باید متصل باشد."
+        throw "Exactly one authorized device in state 'device' must be connected. No tests were started."
     }
 
     $gradleArgs = @(
@@ -29,25 +29,25 @@ try {
 
     $gradleWrapper = Join-Path $repoRoot "gradlew.bat"
     if (Test-Path $gradleWrapper) {
-        Write-Host "استفاده از Gradle Wrapper مخزن."
+        Write-Host "Using the repository Gradle Wrapper."
         & $gradleWrapper @gradleArgs
     }
     else {
         $gradle = Get-Command gradle -ErrorAction SilentlyContinue
         if (-not $gradle) {
-            throw "Gradle پیدا نشد و gradlew.bat نیز در ریشه مخزن وجود ندارد."
+            throw "Gradle was not found and gradlew.bat is missing from the repository root."
         }
-        Write-Host "استفاده از Gradle نصب‌شده روی سیستم."
+        Write-Host "Using the system-installed Gradle."
         & $gradle.Source @gradleArgs
     }
 
     if ($LASTEXITCODE -ne 0) {
-        throw "آزمون دستگاهی Admin/Viewer شکست خورد. گزارش‌ها را در app\build\reports\androidTests و app\build\outputs\androidTest-results بررسی کنید."
+        throw "Admin/Viewer device tests failed. Inspect app\build\reports\androidTests and app\build\outputs\androidTest-results."
     }
 
     Write-Host ""
-    Write-Host "موفق: آزمون‌های دستگاهی SQLCipher برای Admin و Viewer پایان یافتند."
-    Write-Host "گزارش‌ها: app\build\reports\androidTests"
+    Write-Host "Success: SQLCipher device tests for Admin and Viewer completed."
+    Write-Host "Reports: app\build\reports\androidTests"
 }
 finally {
     Pop-Location
