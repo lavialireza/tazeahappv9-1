@@ -702,6 +702,8 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "bookapp.db"
                 )
+                    .openHelperFactory(EncryptedDatabaseSupport.openHelperFactory(context, "bookapp.db"))
+                    .addCallback(EncryptedDatabaseSupport.roomCallback(context, "bookapp.db"))
                     .addMigrations(
                         MIGRATION_5_6,
                         MIGRATION_6_7,
