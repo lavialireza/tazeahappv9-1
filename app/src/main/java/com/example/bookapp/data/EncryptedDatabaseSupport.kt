@@ -162,6 +162,9 @@ object EncryptedDatabaseSupport {
         // Recover the source if the process stopped after moving it aside but before
         // promoting the encrypted replacement.
         if (!databaseFile.exists() && backupFile.exists()) {
+            check(!hasSqliteSidecars(backupFile)) {
+                "The interrupted plaintext recovery copy has SQLite sidecars; preserving the recovery files: ${backupFile.name}"
+            }
             check(backupFile.renameTo(databaseFile)) {
                 "Could not restore the database after an interrupted encryption: ${databaseFile.name}"
             }
