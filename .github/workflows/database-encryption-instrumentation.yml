@@ -12,9 +12,7 @@ concurrency:
 
 jobs:
   instrumentation:
-    # Standard Linux runners expose /dev/kvm inconsistently and this repository's
-    # standard runner cannot access it. Use the supported Intel macOS host
-    # virtualization framework instead of attempting nested KVM.
+    # Use Intel macOS host virtualization rather than the inaccessible Linux KVM device.
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
@@ -66,7 +64,13 @@ jobs:
           emulator-options: "-no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none"
           emulator-boot-timeout: 900
           disable-animations: true
-          script: gradle :app:connectedAdminQaAndroidTest :app:connectedViewerQaAndroidTest --stacktrace --warning-mode all
+          # The Android test build type is debug (QA is a separate installable
+          # application build type). Run Admin and Viewer separately to avoid
+          # concurrent Room KSP writes to the shared schema directory.
+          script: |
+            set -euo pipefail
+            gradle :app:connectedAdminDebugAndroidTest --stacktrace --warning-mode all
+            gradle :app:connectedViewerDebugAndroidTest --stacktrace --warning-mode all
 
       - name: Upload instrumentation reports on failure
         if: failure()
