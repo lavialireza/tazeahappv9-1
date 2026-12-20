@@ -87,11 +87,26 @@ jobs:
         run: |
           set -euo pipefail
           TEST_VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))
-          gradle :app:assembleAdminQa :app:assembleViewerQa \
-            -PreleaseNumber="$TEST_VERSION_CODE" \
-            -PUPDATE_SERVER_ADMIN_TEST_URLS="$UPDATE_BASE_URL_ADMIN_TEST" \
-            -PUPDATE_SERVER_VIEWER_TEST_URLS="$UPDATE_BASE_URL_VIEWER_TEST" \
-            --stacktrace --warning-mode all
+          # Room/KSP writes schema output under the shared app/schemas directory.
+          # Build each flavor in a separate Gradle invocation so the two KSP tasks
+          # cannot concurrently read/write the same schema files.
+          COMMON_GRADLE_ARGS=(
+            "-PreleaseNumber=$TEST_VERSION_CODE"
+            "-PUPDATE_SERVER_ADMIN_TEST_URLS=$UPDATE_BASE_URL_ADMIN_TEST"
+            "-PUPDATE_SERVER_VIEWER_TEST_URLS=$UPDATE_BASE_URL_VIEWER_TEST"
+            "--no-parallel"
+            "--stacktrace"
+            "--warning-mode"
+            "all"
+          )
+
+          echo "Building Admin QA APK first..."
+          gradle :app:assembleAdminQa "${COMMON_GRADLE_ARGS[@]}"
+          test -s "app/build/outputs/apk/admin/qa/app-admin-qa.apk"
+
+          echo "Building Viewer QA APK after Admin Gradle process has completed..."
+          gradle :app:assembleViewerQa "${COMMON_GRADLE_ARGS[@]}"
+          test -s "app/build/outputs/apk/viewer/qa/app-viewer-qa.apk"
 
       - name: Verify package IDs and stable QA signatures
         shell: bash
