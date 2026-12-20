@@ -66,7 +66,7 @@ jobs:
           target: default
           arch: x86_64
           profile: pixel_2
-          emulator-options: "-no-window -no-audio -no-boot-anim -no-snapshot-load -no-snapshot-save -wipe-data -gpu swiftshader_indirect -camera-back none -memory 4096 -cores 2 -heap-size 512"
+          emulator-options: "-no-window -no-audio -no-boot-anim -no-snapshot-load -no-snapshot-save -wipe-data -gpu swiftshader_indirect -camera-back none -memory 4096 -cores 2 "
           emulator-boot-timeout: 1200
           disable-animations: true
           # Instrumentation uses the debug test build type; QA is a separate installable build type.
