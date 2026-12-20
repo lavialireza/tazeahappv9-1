@@ -14,7 +14,7 @@ jobs:
   instrumentation:
     # Use Intel macOS host virtualization rather than the inaccessible Linux KVM device.
     runs-on: macos-15-intel
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,7 +37,7 @@ jobs:
 
       - name: Install Android SDK platform and build tools
         shell: bash
-        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
 
       - name: Verify Intel macOS virtualization support
         shell: bash
@@ -62,12 +62,12 @@ jobs:
       - name: Run Admin and Viewer SQLCipher instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
-          target: google_apis
+          api-level: 34
+          target: default
           arch: x86_64
           profile: pixel_2
-          emulator-options: "-no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none"
-          emulator-boot-timeout: 900
+          emulator-options: "-no-window -no-audio -no-boot-anim -no-snapshot-load -no-snapshot-save -wipe-data -gpu swiftshader_indirect -camera-back none -memory 4096 -cores 2 -heap-size 512"
+          emulator-boot-timeout: 1200
           disable-animations: true
           # Instrumentation uses the debug test build type; QA is a separate installable build type.
           # Keep the diagnostic script in one Bash process so traps and functions persist.
