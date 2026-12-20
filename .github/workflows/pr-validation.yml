@@ -93,13 +93,13 @@ jobs:
           done
           echo "Google Play variants disable the external APK updater and install permission."
 
-      # Compile device-side SQLCipher migration tests for both flavors without requiring an emulator.
-      - name: Compile Admin and Viewer QA instrumentation tests
-        run: |
-          gradle \
-            :app:compileAdminDebugAndroidTestKotlin \
-            :app:compileViewerDebugAndroidTestKotlin \
-            --stacktrace --warning-mode all
+      # Room writes both flavors' schemas to the same directory. Separate Gradle
+      # invocations ensure Admin KSP has fully exited before Viewer KSP starts.
+      - name: Compile Admin QA instrumentation tests
+        run: gradle :app:compileAdminDebugAndroidTestKotlin --stacktrace --warning-mode all
+
+      - name: Compile Viewer QA instrumentation tests
+        run: gradle :app:compileViewerDebugAndroidTestKotlin --stacktrace --warning-mode all
 
       - name: Run Admin QA unit tests
         run: gradle :app:testAdminQaUnitTest --stacktrace --warning-mode all

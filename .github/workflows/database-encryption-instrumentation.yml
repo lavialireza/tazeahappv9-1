@@ -12,8 +12,9 @@ concurrency:
 
 jobs:
   instrumentation:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Use Intel macOS host virtualization rather than the inaccessible Linux KVM device.
+    runs-on: macos-15-intel
+    timeout-minutes: 75
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -36,29 +37,50 @@ jobs:
 
       - name: Install Android SDK platform and build tools
         shell: bash
-        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+        run: sdkmanager --install "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Verify Intel macOS virtualization support
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "x86_64" ]]; then
+            echo "::error::This instrumentation job requires an Intel macOS runner."
+            uname -a
+            exit 1
+          fi
+          if [[ "$(sysctl -n kern.hv_support)" != "1" ]]; then
+            echo "::error::Apple Hypervisor.framework is unavailable on this runner."
+            exit 1
+          fi
+          echo "Intel macOS host virtualization is available."
+
+      - name: Prepare diagnostics directory
+        if: always()
+        shell: bash
+        run: mkdir -p artifacts/sqlcipher-diagnostics
 
       - name: Run Admin and Viewer SQLCipher instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
-          target: google_apis
+          api-level: 34
+          target: default
           arch: x86_64
           profile: pixel_2
-          emulator-options: "-no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none"
+          emulator-options: "-no-window -no-audio -no-boot-anim -no-snapshot-load -no-snapshot-save -wipe-data -gpu swiftshader_indirect -camera-back none -memory 4096 -cores 2 "
           emulator-boot-timeout: 1200
           disable-animations: true
-          script: gradle :app:connectedAdminQaAndroidTest :app:connectedViewerQaAndroidTest --stacktrace --warning-mode all
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
+          # Instrumentation uses the debug test build type; QA is a separate installable build type.
+          # Keep the diagnostic script in one Bash process so traps and functions persist.
+          script: bash .github/scripts/run-sqlcipher-instrumentation.sh
 
-      - name: Upload instrumentation reports on failure
-        if: failure()
+      - name: Upload SQLCipher diagnostics and instrumentation reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sqlcipher-instrumentation-reports-${{ github.run_number }}
+          name: sqlcipher-instrumentation-diagnostics-${{ github.run_number }}
           path: |
+            artifacts/sqlcipher-diagnostics/**
             app/build/reports/androidTests/**
             app/build/outputs/androidTest-results/**
-          if-no-files-found: ignore
+          if-no-files-found: warn
           retention-days: 14
