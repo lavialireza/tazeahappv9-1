@@ -70,9 +70,8 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           # Instrumentation uses the debug test build type; QA is a separate installable build type.
-          # Capture logcat before either test, keep it running across process crashes, and always
-          # attempt both flavors so an Admin failure cannot hide the Viewer startup diagnostics.
-          # Keep the entire diagnostic script in one Bash process so traps and functions persist.\n          script: bash .github/scripts/run-sqlcipher-instrumentation.sh
+          # Keep the diagnostic script in one Bash process so traps and functions persist.
+          script: bash .github/scripts/run-sqlcipher-instrumentation.sh
 
       - name: Upload SQLCipher diagnostics and instrumentation reports
         if: always()
