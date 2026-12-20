@@ -45,7 +45,10 @@ trap stop_logcat EXIT
 run_variant() {
   local label="$1"
   local task="$2"
-  local output="$DIAG_DIR/${label,,}-gradle.log"
+  # macOS GitHub runners ship Bash 3.2; avoid Bash 4 lowercase parameter expansion.
+  local label_lower
+  label_lower="$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')"
+  local output="$DIAG_DIR/${label_lower}-gradle.log"
   local status=0
 
   echo "===== ${label} instrumentation: $(date -u +%FT%TZ) =====" | tee -a "$DIAG_DIR/test-sequence.txt"
@@ -54,8 +57,8 @@ run_variant() {
   status=$?
   cat "$output"
   echo "${label}_EXIT_CODE=$status" | tee -a "$DIAG_DIR/test-sequence.txt"
-  adb logcat -d -v threadtime > "$DIAG_DIR/logcat-after-${label,,}.txt" 2>&1 || true
-  grep -Ei "AndroidRuntime|FATAL EXCEPTION|Fatal signal|DEBUG|libsqlcipher|SQLCipher|SQLite|Instrumentation|Process .*died|crash|tombstone|different ABI" "$DIAG_DIR/logcat-after-${label,,}.txt" > "$DIAG_DIR/logcat-after-${label,,}-filtered.txt" || true
+  adb logcat -d -v threadtime > "$DIAG_DIR/logcat-after-${label_lower}.txt" 2>&1 || true
+  grep -Ei "AndroidRuntime|FATAL EXCEPTION|Fatal signal|DEBUG|libsqlcipher|SQLCipher|SQLite|Instrumentation|Process .*died|crash|tombstone|different ABI" "$DIAG_DIR/logcat-after-${label_lower}.txt" > "$DIAG_DIR/logcat-after-${label_lower}-filtered.txt" || true
   return "$status"
 }
 
