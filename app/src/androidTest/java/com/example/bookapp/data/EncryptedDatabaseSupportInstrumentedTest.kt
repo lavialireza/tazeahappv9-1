@@ -210,11 +210,16 @@ class EncryptedDatabaseSupportInstrumentedTest {
                 null,
                 SQLiteDatabase.OPEN_READONLY
             )
+            // A live Cursor alone does not reliably pin a WAL read snapshot: Android's
+            // CursorWindow may finish the query and release its implicit read transaction.
+            // Keep an explicit deferred read transaction open across the writer commit so
+            // wal_checkpoint(TRUNCATE) is genuinely blocked by an older reader snapshot.
+            reader.execSQL("BEGIN DEFERRED TRANSACTION")
             readerCursor = reader.rawQuery("SELECT value FROM sample_rows ORDER BY id", null)
             assertTrue(readerCursor.moveToFirst())
             assertEquals("before-reader", readerCursor.getString(0))
 
-            // Add a WAL frame after the reader snapshot so TRUNCATE cannot complete.
+            // Add a WAL frame after the pinned reader snapshot so TRUNCATE cannot complete.
             writer.execSQL("INSERT INTO sample_rows(value) VALUES (?)", arrayOf("after-reader"))
             val wal = sidecarFile(name, "-wal")
             assertTrue("The test must create a non-empty WAL sidecar.", wal.isFile && wal.length() > 0L)
@@ -231,6 +236,9 @@ class EncryptedDatabaseSupportInstrumentedTest {
             assertFalse("No recovery rename may happen before a successful checkpoint.", plaintextBackup(name).exists())
         } finally {
             readerCursor?.close()
+            // Release the explicit read snapshot only after the migration attempt and
+            // byte-for-byte preservation assertions have completed.
+            runCatching { reader?.execSQL("ROLLBACK") }
             reader?.close()
             writer.close()
         }
