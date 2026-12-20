@@ -72,45 +72,7 @@ jobs:
           # Instrumentation uses the debug test build type; QA is a separate installable build type.
           # Capture logcat before either test, keep it running across process crashes, and always
           # attempt both flavors so an Admin failure cannot hide the Viewer startup diagnostics.
-          script: |
-            set -uo pipefail
-            mkdir -p artifacts/sqlcipher-diagnostics
-            adb wait-for-device
-            adb shell getprop > artifacts/sqlcipher-diagnostics/device-properties.txt 2>&1 || true
-            adb shell pm list packages -3 > artifacts/sqlcipher-diagnostics/third-party-packages.txt 2>&1 || true
-            adb logcat -c || true
-            adb logcat -v threadtime > artifacts/sqlcipher-diagnostics/logcat-live.txt 2>&1 &
-            LOGCAT_PID=$!
-
-            stop_logcat() {
-              kill "$LOGCAT_PID" >/dev/null 2>&1 || true
-              wait "$LOGCAT_PID" >/dev/null 2>&1 || true
-              adb logcat -d -v threadtime > artifacts/sqlcipher-diagnostics/logcat-final.txt 2>&1 || true
-              grep -Ei "AndroidRuntime|FATAL EXCEPTION|Fatal signal|DEBUG|libsqlcipher|SQLCipher|SQLite|Instrumentation|Process .*died|crash|tombstone" artifacts/sqlcipher-diagnostics/logcat-final.txt > artifacts/sqlcipher-diagnostics/logcat-filtered.txt || true
-              adb shell dumpsys activity processes > artifacts/sqlcipher-diagnostics/activity-processes.txt 2>&1 || true
-              adb shell dumpsys package com.example.bookapp > artifacts/sqlcipher-diagnostics/admin-package.txt 2>&1 || true
-              adb shell dumpsys package com.example.bookapp.viewer > artifacts/sqlcipher-diagnostics/viewer-package.txt 2>&1 || true
-            }
-            trap stop_logcat EXIT
-
-            ADMIN_STATUS=0
-            VIEWER_STATUS=0
-
-            echo "===== ADMIN instrumentation: $(date -u +%FT%TZ) =====" | tee artifacts/sqlcipher-diagnostics/test-sequence.txt
-            gradle :app:connectedAdminDebugAndroidTest --stacktrace --warning-mode all
-            ADMIN_STATUS=$?
-            echo "ADMIN_EXIT_CODE=$ADMIN_STATUS" | tee -a artifacts/sqlcipher-diagnostics/test-sequence.txt
-            adb logcat -d -v threadtime > artifacts/sqlcipher-diagnostics/logcat-after-admin.txt 2>&1 || true
-
-            echo "===== VIEWER instrumentation: $(date -u +%FT%TZ) =====" | tee -a artifacts/sqlcipher-diagnostics/test-sequence.txt
-            gradle :app:connectedViewerDebugAndroidTest --stacktrace --warning-mode all
-            VIEWER_STATUS=$?
-            echo "VIEWER_EXIT_CODE=$VIEWER_STATUS" | tee -a artifacts/sqlcipher-diagnostics/test-sequence.txt
-
-            echo "ADMIN_EXIT_CODE=$ADMIN_STATUS VIEWER_EXIT_CODE=$VIEWER_STATUS"
-            if [[ "$ADMIN_STATUS" -ne 0 || "$VIEWER_STATUS" -ne 0 ]]; then
-              exit 1
-            fi
+          # Keep the entire diagnostic script in one Bash process so traps and functions persist.\n          script: bash .github/scripts/run-sqlcipher-instrumentation.sh
 
       - name: Upload SQLCipher diagnostics and instrumentation reports
         if: always()
