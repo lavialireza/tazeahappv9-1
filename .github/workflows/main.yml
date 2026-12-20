@@ -64,18 +64,67 @@ jobs:
 
           echo "SUCCESS: Both policy keys are available."
 
+      # Main-branch and manual builds use the same stable QA certificate and
+      # isolated QA endpoints as the in-app update publisher. PR validation keeps
+      # the debug-key fallback because repository secrets are unavailable to forks.
+      - name: Prepare stable QA update signing
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          QA_UPDATE_KEYSTORE_BASE64: ${{ secrets.QA_UPDATE_KEYSTORE_BASE64 }}
+          QA_UPDATE_STORE_PASSWORD: ${{ secrets.QA_UPDATE_STORE_PASSWORD }}
+          QA_UPDATE_KEY_ALIAS: ${{ secrets.QA_UPDATE_KEY_ALIAS }}
+          QA_UPDATE_KEY_PASSWORD: ${{ secrets.QA_UPDATE_KEY_PASSWORD }}
+          UPDATE_BASE_URL_ADMIN_TEST: ${{ vars.UPDATE_BASE_URL_ADMIN_TEST }}
+          UPDATE_BASE_URL_VIEWER_TEST: ${{ vars.UPDATE_BASE_URL_VIEWER_TEST }}
+        run: |
+          set -euo pipefail
+          for name in QA_UPDATE_KEYSTORE_BASE64 QA_UPDATE_STORE_PASSWORD QA_UPDATE_KEY_ALIAS QA_UPDATE_KEY_PASSWORD UPDATE_BASE_URL_ADMIN_TEST UPDATE_BASE_URL_VIEWER_TEST; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Required QA update configuration is missing: $name"
+              exit 1
+            fi
+          done
+          for url in "$UPDATE_BASE_URL_ADMIN_TEST" "$UPDATE_BASE_URL_VIEWER_TEST"; do
+            case "$url" in https://*) ;; *) echo "::error::QA update URLs must use HTTPS"; exit 1 ;; esac
+          done
+          mkdir -p ci
+          printf '%s' "$QA_UPDATE_KEYSTORE_BASE64" | base64 --decode > ci/qa-update.jks
+          test -s ci/qa-update.jks
+          chmod 600 ci/qa-update.jks
+          {
+            echo "QA_UPDATE_STORE_FILE=$GITHUB_WORKSPACE/ci/qa-update.jks"
+            echo "QA_UPDATE_STORE_PASSWORD=$QA_UPDATE_STORE_PASSWORD"
+            echo "QA_UPDATE_KEY_ALIAS=$QA_UPDATE_KEY_ALIAS"
+            echo "QA_UPDATE_KEY_PASSWORD=$QA_UPDATE_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       - name: Build isolated Admin QA APK
         shell: bash
         env:
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
           ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
-        run: gradle :app:assembleAdminQa -PreleaseNumber=$GITHUB_RUN_NUMBER --stacktrace --warning-mode all
+          UPDATE_BASE_URL_ADMIN_TEST: ${{ vars.UPDATE_BASE_URL_ADMIN_TEST }}
+          UPDATE_BASE_URL_VIEWER_TEST: ${{ vars.UPDATE_BASE_URL_VIEWER_TEST }}
+        run: |
+          gradle :app:assembleAdminQa \
+            -PreleaseNumber=$GITHUB_RUN_NUMBER \
+            "-PUPDATE_SERVER_ADMIN_TEST_URLS=$UPDATE_BASE_URL_ADMIN_TEST" \
+            "-PUPDATE_SERVER_VIEWER_TEST_URLS=$UPDATE_BASE_URL_VIEWER_TEST" \
+            --stacktrace --warning-mode all
 
       - name: Build isolated Viewer QA APK
         shell: bash
         env:
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
-        run: gradle :app:assembleViewerQa -PreleaseNumber=$GITHUB_RUN_NUMBER --stacktrace --warning-mode all
+          UPDATE_BASE_URL_ADMIN_TEST: ${{ vars.UPDATE_BASE_URL_ADMIN_TEST }}
+          UPDATE_BASE_URL_VIEWER_TEST: ${{ vars.UPDATE_BASE_URL_VIEWER_TEST }}
+        run: |
+          gradle :app:assembleViewerQa \
+            -PreleaseNumber=$GITHUB_RUN_NUMBER \
+            "-PUPDATE_SERVER_ADMIN_TEST_URLS=$UPDATE_BASE_URL_ADMIN_TEST" \
+            "-PUPDATE_SERVER_VIEWER_TEST_URLS=$UPDATE_BASE_URL_VIEWER_TEST" \
+            --stacktrace --warning-mode all
 
       - name: Inspect ContentValidator sources
         shell: bash
