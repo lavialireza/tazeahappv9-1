@@ -696,8 +696,12 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         fun getInstance(context: Context): AppDatabase {
+            // Double-checked locking: more than one startup path can request the
+            // database concurrently (for example, the startup migration and UI).
+            // Re-check INSTANCE after acquiring the monitor so only one Room
+            // instance is ever created for this process.
             return INSTANCE ?: synchronized(this) {
-                val instance = Room.databaseBuilder(
+                INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "bookapp.db"
@@ -724,10 +728,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_21_22,
                         MIGRATION_22_23
                     )
-                    .build()
-
-                INSTANCE = instance
-                instance
+                    .build().also { INSTANCE = it }
             }
         }
     }
