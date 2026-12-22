@@ -103,6 +103,7 @@ jobs:
         shell: bash
         env:
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
           ADMIN_POLICY_PRIVATE_KEY: ${{ secrets.ADMIN_POLICY_PRIVATE_KEY }}
           UPDATE_BASE_URL_ADMIN_TEST: ${{ vars.UPDATE_BASE_URL_ADMIN_TEST }}
           UPDATE_BASE_URL_VIEWER_TEST: ${{ vars.UPDATE_BASE_URL_VIEWER_TEST }}
@@ -117,6 +118,7 @@ jobs:
         shell: bash
         env:
           POLICY_PUBLIC_KEY: ${{ vars.POLICY_PUBLIC_KEY }}
+          UPDATE_MANIFEST_PUBLIC_KEY: ${{ vars.UPDATE_MANIFEST_PUBLIC_KEY }}
           UPDATE_BASE_URL_ADMIN_TEST: ${{ vars.UPDATE_BASE_URL_ADMIN_TEST }}
           UPDATE_BASE_URL_VIEWER_TEST: ${{ vars.UPDATE_BASE_URL_VIEWER_TEST }}
         run: |
