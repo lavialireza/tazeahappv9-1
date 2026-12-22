@@ -76,25 +76,25 @@ fun SplashScreen(onFinished: () -> Unit) {
             Text(
                 "تعزیه",
                 fontSize = 32.sp,
-                color = Color.White
+                color = Color(0xFFFFD54F)
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 "کتابخانه دیجیتال نسخه‌های تعزیه",
                 fontSize = 14.sp,
-                color = Color.White.copy(alpha = 0.92f)
+                color = Color(0xFFFFF3E0)
             )
             Spacer(Modifier.height(12.dp))
             Text(
                 "خوش آمدید",
                 fontSize = 18.sp,
-                color = Color.White
+                color = Color(0xFFFFD54F)
             )
             Spacer(Modifier.height(24.dp))
             Text(
                 "طراحی و گردآوری: مهندس علیرضا لاوی",
                 fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.92f)
+                color = Color(0xFFFFF3E0)
             )
         }
     }
