@@ -1,9 +1,9 @@
 #!/usr/bin/env sh
-# Lightweight bootstrap wrapper for environments where the standard wrapper JAR
-# was not included in the source archive. Downloads the pinned Gradle 8.6 distro.
+# Lightweight bootstrap wrapper matching gradlew.bat and gradle-wrapper.properties.
+# Downloads and runs the pinned Gradle 8.11.1 distribution.
 set -eu
 APP_HOME=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-GRADLE_VERSION=8.6
+GRADLE_VERSION=8.11.1
 if [ -n "${GRADLE_USER_HOME:-}" ]; then BASE="$GRADLE_USER_HOME"; else BASE="$HOME/.gradle"; fi
 DIST="$BASE/manual-wrapper/gradle-$GRADLE_VERSION"
 if [ ! -x "$DIST/bin/gradle" ]; then
