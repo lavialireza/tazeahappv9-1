@@ -329,7 +329,7 @@ object UpdateHelper {
                 val connection = (URL(info.downloadUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 15000
-                    readTimeout = 30000
+                    readTimeout = 300000
                     instanceFollowRedirects = false
                     setRequestProperty("Accept", "application/octet-stream")
                     setRequestProperty("User-Agent", "Tazieh-Android-Updater")
